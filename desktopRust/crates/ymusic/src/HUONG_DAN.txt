@@ -1,0 +1,10 @@
+HUONG DAN CAP NHAT & TAO FILE EXE (YMusicV4 desktopRust)
+
+1. Copy file `shell.rs` trong goi zip nay ghi de vao:
+   desktopRust\crates\ymusic\src\shell.rs
+
+2. Chay file `build_ymusic_exe.bat` (dat trong thu muc `desktopRust`) hoac mo CMD/PowerShell tai thu muc `desktopRust` va chay:
+   cargo build --release -p ymusic
+
+3. File .exe sau khi build nam tai:
+   desktopRust\target\release\ymusic.exe

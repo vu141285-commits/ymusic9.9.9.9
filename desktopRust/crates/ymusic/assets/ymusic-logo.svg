@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<!-- YouTube logo: red rounded-rect background + white play triangle -->
+<rect x="0" y="0" width="1024" height="1024" rx="230" ry="230" fill="#FF0000"/>
+<path d="M420,320 L720,512 L420,704 Z" fill="#FFFFFF"/>
+</svg>

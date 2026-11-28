@@ -1,0 +1,16 @@
+CREATE TABLE setting (
+    key   TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+selectAll:
+SELECT key, value FROM setting;
+
+put:
+INSERT OR REPLACE INTO setting(key, value) VALUES (?, ?);
+
+remove:
+DELETE FROM setting WHERE key = ?;
+
+putIfAbsent:
+INSERT OR IGNORE INTO setting(key, value) VALUES (?, ?);

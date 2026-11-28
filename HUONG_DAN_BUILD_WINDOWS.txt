@@ -1,0 +1,86 @@
+HUONG DAN CAI DAT PHAN MEM & BUILD YMUSIC V4 WINDOWS (.EXE)
+================================================================
+
+GIAI DOAN 1: CAI DAT PHAN MEM NEN TANG
+--------------------------------------
+1. Git for Windows
+2. Node.js 22+
+3. Java JDK 21 (Eclipse Temurin .msi, nho tich chon "Add to PATH")
+4. Inno Setup 6 (cai mac dinh de dong goi file setup.exe)
+
+5. Rust (ban GNU ABI - khong can cai Visual Studio):
+   - Chay bo cai rustup-init.exe
+   - Khi hoi "Rust Visual C++ prerequisites": nhap 3 -> Enter
+   - O menu chinh: nhap 2 (Customize installation) -> Enter
+   - Tai dong "Default host triple?": nhap x86_64-pc-windows-gnu -> Enter
+   - Cac dong tiep theo nhan Enter lien tuc giu mac dinh
+   - Quay lai menu chinh: nhap 1 -> Enter de cai dat
+   - Mo terminal moi kiem tra:
+     rustc -vV
+     (Phai hien: host: x86_64-pc-windows-gnu)
+
+6. MSYS2 (dung cua so MSYS2 UCRT64):
+   - Tai va cai MSYS2 tai https://www.msys2.org/
+   - Mo ung dung "MSYS2 UCRT64" va chay lenh:
+
+pacman -Syu --needed git make diffutils autoconf automake libtool patch mingw-w64-ucrt-x86_64-toolchain mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-meson mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-zlib
+
+
+GIAI DOAN 2: CLONE & BUILD THU VIEN FFMPEG
+------------------------------------------
+Luu y vi tri: thu muc ffmpeg ymusic (hoac ffmpeg-build) nam cung cap voi thu muc YMusicV4
+(vi du: C:\Users\lenanalebaobao\Documents\GitHub\ffmpeg ymusic).
+
+Mo MSYS2 UCRT64, di chuyen toi thu muc cha roi chay:
+
+cd /c/Users/lenanalebaobao/Documents/GitHub
+git config --global core.autocrlf false
+git clone --recursive --shallow-submodules https://github.com/ymusic-io/ffmpeg-build "ffmpeg ymusic"
+cd "ffmpeg ymusic"
+scripts/build-desktop.sh
+
+
+GIAI DOAN 3: SUA 2 FILE LOI TRUOC KHI BUILD .EXE
+------------------------------------------------
+1. File: desktopRust/vendor/gpui-pre-windows/build.rs
+   - Cap nhat de tu dong dung d3dcompiler_47.dll co san tren Windows
+     khi may khong co Windows SDK / fxc.exe.
+
+2. File: desktopRust/tools/package-windows.sh
+   - Cap nhat de tu dong copy de quy tat ca DLL phu tro (nhu libz-1.dll)
+     ma ffmpeg / avcodec goi toi, va ho tro duong dan co dau cach (ffmpeg ymusic).
+   - Neu sua file bang Notepad tren Windows, chay lenh sau trong MSYS2
+     de xoa ky tu xuong dong CRLF:
+     sed -i 's/\r$//' tools/package-windows.sh
+
+
+GIAI DOAN 4: CAC LENH BUILD VA TAO FILE .EXE
+--------------------------------------------
+Buoc 1 - Build Engine JavaScript (chay 1 lan trong PowerShell):
+Mo PowerShell tai thu muc chua gradlew.bat:
+cd C:\Users\lenanalebaobao\Documents\GitHub\YMusicV4
+.\gradlew.bat :engine-js:closureJs :engine-js:closurePlayerJs
+
+Buoc 2 - Bien dich Rust & Dong goi .exe (trong MSYS2 UCRT64):
+export PATH="/c/Users/lenanalebaobao/.cargo/bin:$PATH"
+cd /c/Users/lenanalebaobao/Documents/GitHub/YMusicV4/desktopRust
+
+- Build va dong goi bo cai dat .exe tu dau:
+  FFMPEG_BUILD_DIR="/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic" tools/package-windows.sh --setup
+
+- Chi dong goi lai bo cai (khong build lai Rust neu da co target/release/ymusic.exe):
+  FFMPEG_BUILD_DIR="/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic" tools/package-windows.sh --no-build --setup
+
+- Chi tao thu muc app chay thang (khong can Inno Setup):
+  FFMPEG_BUILD_DIR="/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic" tools/package-windows.sh
+
+
+VI TRI FILE KET QUA SAU KHI XONG
+--------------------------------
+1. File bo cai dat Windows (.exe):
+   desktopRust\target\bundle\YMusic-4.0.27-windows-x64-setup.exe
+
+2. Thu muc ung dung chay thang (du DLL + ffmpeg.exe):
+   desktopRust\target\bundle\YMusic\YMusic.exe
+
+(Khong mo file le target\release\ymusic.exe vi thieu DLL cua FFmpeg).
