@@ -88,6 +88,7 @@ mod video_details;
 mod video_layer;
 #[cfg(target_os = "linux")]
 mod video_surface;
+mod vi_subtitles;
 #[cfg(target_os = "windows")]
 mod win_title_bar;
 #[cfg(target_os = "windows")]

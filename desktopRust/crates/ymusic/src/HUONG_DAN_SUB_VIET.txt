@@ -1,0 +1,12 @@
+BO SUNG SUB VIET CHO PHIM KHONG CO PHU DE VIET (YMusicV4 desktopRust)
+
+1. Copy 2 file sau vao thu muc `desktopRust\crates\ymusic\src\`:
+   - `vi_subtitles.rs`
+   - `main.rs`
+
+2. Module `vi_subtitles.rs` ho tro ca 2 truong hop:
+   - Co sub goc (.srt / .vtt): dich tung cum cau sang tieng Viet va xuat file `.vi.srt`.
+   - Khong co sub: tach audio WAV 16kHz mono bang `ffmpeg`, nhan dien giong noi (qua `whisper` / `whisper-cli` cai san tren may hoac `GROQ_API_KEY` / `OPENAI_API_KEY`), roi dich sang tieng Viet thanh `.vi.srt` va tuy chon ghep vao video qua `mux_srt_into_video`.
+
+3. Chay lenh build exe trong MSYS2 UCRT64 tai `desktopRust`:
+   cargo build --release --features production -p ymusic
