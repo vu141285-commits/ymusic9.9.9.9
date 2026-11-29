@@ -78,6 +78,7 @@ const CHROME_BROWSER_GOOGLE: usize = 13;
 const CHROME_BROWSER_BING: usize = 14;
 const CHROME_BROWSER_YOUTUBE: usize = 15;
 const CHROME_BROWSER_GEMINI: usize = 16;
+const CHROME_BROWSER_AISTUDIO: usize = 17;
 
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
@@ -88,6 +89,7 @@ const YOUTUBE_HOME_URL: &str = "https://www.youtube.com";
 const GOOGLE_HOME_URL: &str = "https://www.google.com";
 const BING_HOME_URL: &str = "https://www.bing.com";
 const GEMINI_HOME_URL: &str = "https://gemini.google.com/app";
+const AI_STUDIO_HOME_URL: &str = "https://aistudio.google.com";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
 
 /// The visible page's scroll container: the bars lift while it is scrolled from its top (the JVM
@@ -171,6 +173,7 @@ enum Section {
     Bing,
     Gmail,
     Gemini,
+    AiStudio,
     Feedback,
 }
 
@@ -178,10 +181,10 @@ impl Section {
     const GROUPS: [&'static [Section]; 3] = [
         &[Section::Discover, Section::YtMusic, Section::Library],
         &[Section::PlayAgain, Section::Downloads, Section::Settings],
-        &[Section::Bing, Section::Gmail, Section::Gemini, Section::Feedback],
+        &[Section::Bing, Section::Gmail, Section::Gemini, Section::AiStudio, Section::Feedback],
     ];
 
-    const ALL: [Section; 11] = [
+    const ALL: [Section; 12] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -192,6 +195,7 @@ impl Section {
         Section::Bing,
         Section::Gmail,
         Section::Gemini,
+        Section::AiStudio,
         Section::Feedback,
     ];
 
@@ -220,6 +224,7 @@ impl Section {
             Section::Bing => "bing",
             Section::Gmail => "gmail",
             Section::Gemini => "gemini",
+            Section::AiStudio => "aistudio",
             Section::Feedback => "feedback",
         }
     }
@@ -233,6 +238,7 @@ impl Section {
             Section::Bing => "Bing",
             Section::Gmail => "vu141285@gmail.com",
             Section::Gemini => "Gemini AI",
+            Section::AiStudio => "AI Studio",
             other => t(match other {
                 Section::Discover => Str::SectionDiscover,
                 Section::YtMusic => Str::SectionYtMusic,
@@ -242,7 +248,7 @@ impl Section {
                 Section::Settings => Str::SectionSettings,
                 Section::Donate => Str::SectionDonate,
                 Section::Feedback => Str::SectionFeedback,
-                Section::Bing | Section::Gmail | Section::Gemini => unreachable!(),
+                Section::Bing | Section::Gmail | Section::Gemini | Section::AiStudio => unreachable!(),
             }),
         }
     }
@@ -259,6 +265,7 @@ impl Section {
             Section::Bing => Icon::empty().path(crate::assets::BING_ICON),
             Section::Gmail => Icon::new(MaterialIcon::EmailOutlined),
             Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
+            Section::AiStudio => Icon::empty().path(crate::assets::AI_STUDIO_ICON),
             Section::Feedback => auto_mirrored(MaterialIcon::ChatOutlined),
         }
     }
@@ -2358,7 +2365,9 @@ impl Shell {
                 page(self.feedback.get_or_insert_with(|| cx.new(|_| FeedbackView::new())).clone(), window)
             }
             Section::Settings => page(self.settings_view(cx), window),
-            Section::Donate | Section::Gmail | Section::Bing | Section::Gemini => div().into_any_element(),
+            Section::Donate | Section::Gmail | Section::Bing | Section::Gemini | Section::AiStudio => {
+                div().into_any_element()
+            }
         }
     }
 
@@ -2927,7 +2936,7 @@ impl Shell {
         let youtube_home = Button::new("browser-youtube-home")
             .ghost()
             .h(px(30.))
-            .px(px(8.))
+            .px(px(5.))
             .rounded(ButtonRounded::Size(px(999.)))
             .tooltip(youtube_home_tip.clone())
             .accessibility_label(youtube_home_tip)
@@ -2949,7 +2958,7 @@ impl Shell {
         let google_home = Button::new("browser-google-home")
             .ghost()
             .h(px(30.))
-            .px(px(8.))
+            .px(px(5.))
             .rounded(ButtonRounded::Size(px(999.)))
             .tooltip(google_home_tip.clone())
             .accessibility_label(google_home_tip)
@@ -2969,7 +2978,7 @@ impl Shell {
         let bing_home = Button::new("browser-bing-home")
             .ghost()
             .h(px(30.))
-            .px(px(8.))
+            .px(px(5.))
             .rounded(ButtonRounded::Size(px(999.)))
             .tooltip(bing_home_tip.clone())
             .accessibility_label(bing_home_tip)
@@ -2989,7 +2998,7 @@ impl Shell {
         let gemini_home = Button::new("browser-gemini-home")
             .ghost()
             .h(px(30.))
-            .px(px(8.))
+            .px(px(5.))
             .rounded(ButtonRounded::Size(px(999.)))
             .tooltip(gemini_home_tip.clone())
             .accessibility_label(gemini_home_tip)
@@ -3002,6 +3011,26 @@ impl Shell {
                     .items_center()
                     .child(gemini_badge(16., &theme))
                     .when(wide, |row| row.child(gemini_wordmark())),
+            );
+
+        let aistudio_home_tip: SharedString =
+            if vi { "Mở Google AI Studio trong ứng dụng" } else { "Open Google AI Studio in app" }.into();
+        let aistudio_home = Button::new("browser-aistudio-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(5.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(aistudio_home_tip.clone())
+            .accessibility_label(aistudio_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(AI_STUDIO_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(aistudio_badge(16., &theme))
+                    .when(wide, |row| row.child(aistudio_wordmark())),
             );
 
         let pill_bg = if focused { theme.background } else { theme.secondary.opacity(0.65) };
@@ -3018,7 +3047,7 @@ impl Shell {
             .relative()
             .flex_1()
             .min_w(px(180.))
-            .max_w(px(740.))
+            .max_w(px(480.))
             .h(px(36.))
             .px(px(6.))
             .gap(px(4.))
@@ -3108,7 +3137,8 @@ impl Shell {
                     .child(self.chrome_focus.button(CHROME_BROWSER_YOUTUBE, youtube_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_GOOGLE, google_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx))
-                    .child(self.chrome_focus.button(CHROME_BROWSER_GEMINI, gemini_home, cx)),
+                    .child(self.chrome_focus.button(CHROME_BROWSER_GEMINI, gemini_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_AISTUDIO, aistudio_home, cx)),
             )
             .children(dropdown)
             .into_any_element()
@@ -3690,6 +3720,8 @@ impl Shell {
                     shell.open_in_browser(GMAIL_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::Gemini {
                     shell.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::AiStudio {
+                    shell.open_in_browser(AI_STUDIO_HOME_URL.to_owned(), window, cx);
                 } else {
                     shell.select_section(section, cx);
                 }
@@ -4397,6 +4429,33 @@ fn gemini_wordmark() -> Div {
         .font_semibold()
         .text_color(rgb(0x6C8EEF))
         .child("Gemini")
+}
+
+fn aistudio_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(linear_gradient(
+            135.,
+            linear_color_stop(rgb(0x1A73E8), 0.),
+            linear_color_stop(rgb(0x00BFA5), 1.),
+        ))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::empty().path(crate::assets::AI_STUDIO_ICON).size(px((size * 0.68).round())).text_color(white()))
+}
+
+fn aistudio_wordmark() -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(rgb(0x3B9EFF))
+        .child("AI Studio")
 }
 
 fn omnibox_engine_badge(engine: OmniboxEngine, theme: &gpui_kit::component::Theme) -> AnyElement {

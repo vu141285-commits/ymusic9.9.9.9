@@ -13,10 +13,14 @@ fn main() {
         "windows" => "windows",
         _ => "linux",
     };
-    let pack = PathBuf::from(ffmpeg_build).join("out").join(format!("{platform}-{arch}")).join("pack");
-    println!("cargo:rerun-if-changed={}", pack.display());
-    let binary = pack.join(if target_os == "windows" { "ffmpeg.exe" } else { "ffmpeg" });
-    if binary.is_file() {
+    let out_arch = PathBuf::from(ffmpeg_build).join("out").join(format!("{platform}-{arch}"));
+    let exe_name = if target_os == "windows" { "ffmpeg.exe" } else { "ffmpeg" };
+    let bin_dir = out_arch.join("bin");
+    let pack_dir = out_arch.join("pack");
+    println!("cargo:rerun-if-changed={}", bin_dir.display());
+    println!("cargo:rerun-if-changed={}", pack_dir.display());
+    let binary = [bin_dir.join(exe_name), pack_dir.join(exe_name)].into_iter().find(|p| p.is_file());
+    if let Some(binary) = binary {
         println!("cargo:rustc-env=YM_FFMPEG_BIN={}", binary.display());
     }
 }

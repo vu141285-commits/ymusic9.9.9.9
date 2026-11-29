@@ -22,6 +22,11 @@ pub const GEMINI_ICON: &str = "brand/gemini.svg";
 
 const GEMINI_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2C12 7.52 16.48 12 22 12C16.48 12 12 16.48 12 22C12 16.48 7.52 12 2 12C7.52 12 12 7.52 12 2Z"/></svg>"#;
 
+/// Monochrome Google AI Studio dual-sparkle mark, tinted by its text color.
+pub const AI_STUDIO_ICON: &str = "brand/ai-studio.svg";
+
+const AI_STUDIO_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M11 2l2.1 5.9L19 10l-5.9 2.1L11 18l-2.1-5.9L3 10l5.9-2.1L11 2zm8 12l.9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14z"/></svg>"#;
+
 /// The JVM cookie guide's pointer (its `drawCursor` path), with the tip 5 across and 1 down in its 20 box.
 pub const GUIDE_CURSOR_ICON: &str = "guide/cursor.svg";
 
@@ -338,6 +343,9 @@ impl AssetSource for AppAssets {
         }
         if path == GEMINI_ICON {
             return Ok(Some(Cow::Borrowed(GEMINI_SVG)));
+        }
+        if path == AI_STUDIO_ICON {
+            return Ok(Some(Cow::Borrowed(AI_STUDIO_SVG)));
         }
         if path == GUIDE_CURSOR_ICON {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/guide-cursor.svg"))));

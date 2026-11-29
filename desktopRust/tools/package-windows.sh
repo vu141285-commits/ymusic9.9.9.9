@@ -72,7 +72,13 @@ if [[ $stage == 1 ]]; then
         ffmpeg_build=$(cd "$root/../../ffmpeg ymusic" && pwd)
     fi
     ffmpeg_root=$ffmpeg_build/out/windows-$arch
-    [[ -f $ffmpeg_root/pack/ffmpeg.exe ]] || die "no packed ffmpeg at $ffmpeg_root/pack/ffmpeg.exe (set FFMPEG_BUILD_DIR)"
+    if [[ -f $ffmpeg_root/bin/ffmpeg.exe ]]; then
+        ffmpeg_exe=$ffmpeg_root/bin/ffmpeg.exe
+    elif [[ -f $ffmpeg_root/pack/ffmpeg.exe ]]; then
+        ffmpeg_exe=$ffmpeg_root/pack/ffmpeg.exe
+    else
+        die "no ffmpeg.exe at $ffmpeg_root/bin/ffmpeg.exe or $ffmpeg_root/pack/ffmpeg.exe (set FFMPEG_BUILD_DIR)"
+    fi
     # By arch, not by what PATH has first: a runner may carry another gcc further down its PATH.
     if [[ $arch == arm64 ]]; then
         compiler=$(command -v clang) || die "no CLANGARM64 clang on PATH (the C sources need GCC/Clang)"
@@ -93,7 +99,8 @@ if [[ $stage == 1 ]]; then
     rm -rf "$app"
     mkdir -p "$app"
     cp "$binary" "$app/$APP_NAME.exe"
-    cp "$ffmpeg_root"/pack/*.dll "$ffmpeg_root/pack/ffmpeg.exe" "$app/"
+    cp "$ffmpeg_root"/pack/*.dll "$app/"
+    cp "$ffmpeg_exe" "$app/ffmpeg.exe"
     if [[ -f $target_dir/$profile/WebView2Loader.dll ]]; then
         cp "$target_dir/$profile/WebView2Loader.dll" "$app/"
     else
