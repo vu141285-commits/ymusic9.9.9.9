@@ -63,6 +63,8 @@ fn main() {
         ffmpeg_build.clone(),
     ];
     if let Some(parent) = v4.parent() {
+        candidates.push(parent.join("out").join(&slug));
+        candidates.push(parent.join("out").join("windows-x86_64"));
         for sibling_name in ["ffmpeg-build", "ffmpeg ymusic", "ffmpeg", "ffmpeg-windows"] {
             let sibling = parent.join(sibling_name);
             candidates.push(sibling.join("out").join(&slug));
@@ -73,25 +75,36 @@ fn main() {
             candidates.push(sibling.join("pack"));
             candidates.push(sibling);
         }
+        if let Some(grandparent) = parent.parent() {
+            for sibling_name in ["ffmpeg-build", "ffmpeg ymusic"] {
+                let sibling = grandparent.join(sibling_name);
+                candidates.push(sibling.join("out").join(&slug));
+                candidates.push(sibling.join("out").join("windows-x86_64"));
+            }
+        }
     }
     if windows {
-        for msys in ["C:/msys64/mingw64", "C:/msys64/ucrt64", "C:/msys64/clang64"] {
+        for msys in ["C:/msys64/ucrt64", "C:/msys64/mingw64", "C:/msys64/clang64"] {
             candidates.push(PathBuf::from(msys));
         }
     }
 
     let ffmpeg = candidates
         .iter()
-        .find(|c| c.join("include").is_dir() || c.join("libavformat").is_dir())
+        .find(|c| {
+            c.join("include/libavcodec/avcodec.h").is_file()
+                || c.join("libavcodec/avcodec.h").is_file()
+                || (c.join("include").is_dir() && c.join("libavformat").is_dir())
+        })
         .cloned()
         .unwrap_or_else(|| {
             panic!(
-                "no ffmpeg build at {} (run scripts/build-desktop.sh in ffmpeg-build, or set FFMPEG_BUILD_DIR)",
+                "no ffmpeg headers (libavcodec/avcodec.h) at {} (check FFMPEG_BUILD_DIR, or install mingw-w64-ucrt-x86_64-ffmpeg in MSYS2 UCRT64)",
                 ffmpeg_build.join("out").join(&slug).display()
             )
         });
 
-    let include_dir = if ffmpeg.join("include").is_dir() {
+    let include_dir = if ffmpeg.join("include/libavcodec/avcodec.h").is_file() {
         ffmpeg.join("include")
     } else {
         ffmpeg.clone()
@@ -137,7 +150,8 @@ fn main() {
     }
     println!("cargo:ffmpeg_lib={}", lib.display());
     // Windows has no rpath: the executable's build copies these DLLs beside itself.
-    if windows {
+    let is_msys_sysroot = ffmpeg.starts_with("C:/msys64");
+    if windows && !is_msys_sysroot {
         let pack = if ffmpeg.join("pack").is_dir() {
             ffmpeg.join("pack")
         } else if ffmpeg.join("bin").is_dir() {

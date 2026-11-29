@@ -8,8 +8,8 @@
 //! message loop when GPUI holds no borrows.
 
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use gpui_kit::{Bounds, Pixels, Window};
 
@@ -55,17 +55,20 @@ pub enum BrowserEvent {
     NewWindow(String),
     AdBlocked,
     MediaDetected(Vec<DetectedMedia>),
+    CookiesCaptured(Vec<ym_signin::SessionCookie>),
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod platform {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
+    use std::collections::HashSet;
     use std::path::PathBuf;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+    use std::sync::{Arc, Mutex};
 
     use futures::channel::mpsc::UnboundedSender;
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use wry::cookie::{Cookie as WryCookie, time::OffsetDateTime};
     use wry::dpi::{PhysicalPosition, PhysicalSize};
     use wry::{NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder};
 
@@ -103,20 +106,259 @@ mod platform {
     pub(super) struct ActiveWebView {
         webview: WebView,
         _context: WebContext,
+        sender: UnboundedSender<BrowserEvent>,
     }
 
     pub(super) struct PendingInit {
         pub(super) hwnd: isize,
-        pub(super) initial_url: String,
         pub(super) data_dir: Option<PathBuf>,
         pub(super) sender: UnboundedSender<BrowserEvent>,
         pub(super) adblock: Arc<AtomicBool>,
         pub(super) blocked_count: Arc<AtomicU64>,
+        pub(super) seed_cookies: Arc<Mutex<Vec<ym_engine::StoredCookie>>>,
     }
 
     thread_local! {
         static WEBVIEW: RefCell<Option<ActiveWebView>> = const { RefCell::new(None) };
         static PENDING_INIT: RefCell<Option<PendingInit>> = const { RefCell::new(None) };
+        #[cfg(target_os = "windows")]
+        static WEBVIEW_HWND: Cell<isize> = const { Cell::new(0) };
+    }
+
+    const GAIA_SHARED_COOKIES: &[&str] = &[
+        "SID",
+        "HSID",
+        "SSID",
+        "APISID",
+        "SAPISID",
+        "SIDCC",
+        "__Secure-1PSID",
+        "__Secure-3PSID",
+        "__Secure-1PAPISID",
+        "__Secure-3PAPISID",
+        "__Secure-1PSIDTS",
+        "__Secure-3PSIDTS",
+        "__Secure-1PSIDCC",
+        "__Secure-3PSIDCC",
+    ];
+
+    const AUTH_CLEAR_NAMES: &[&str] = &[
+        "SID",
+        "HSID",
+        "SSID",
+        "APISID",
+        "SAPISID",
+        "LOGIN_INFO",
+        "SIDCC",
+        "OSID",
+        "__Secure-OSID",
+        "__Secure-1PSID",
+        "__Secure-3PSID",
+        "__Secure-1PAPISID",
+        "__Secure-3PAPISID",
+        "__Secure-1PSIDTS",
+        "__Secure-3PSIDTS",
+        "__Secure-1PSIDCC",
+        "__Secure-3PSIDCC",
+        "__Host-1PLSID",
+        "__Host-3PLSID",
+    ];
+
+    const SYNC_URLS: &[(&str, &str)] = &[
+        ("https://www.youtube.com/", "youtube.com"),
+        ("https://www.google.com/", "google.com"),
+        ("https://accounts.google.com/", "accounts.google.com"),
+        ("https://gemini.google.com/", "gemini.google.com"),
+        ("https://aistudio.google.com/", "aistudio.google.com"),
+        ("https://mail.google.com/", "mail.google.com"),
+    ];
+
+    #[allow(clippy::too_many_arguments)]
+    fn build_wry_cookie(
+        name: String,
+        value: String,
+        domain: String,
+        host_only: bool,
+        path: String,
+        secure: bool,
+        http_only: bool,
+        expires_at_secs: Option<i64>,
+    ) -> Option<WryCookie<'static>> {
+        let clean_domain = domain.trim().trim_start_matches('.');
+        if name.trim().is_empty() || clean_domain.is_empty() {
+            return None;
+        }
+        let is_host_prefix = name.starts_with("__Host-");
+        let is_secure_prefix = name.starts_with("__Secure-") || is_host_prefix;
+        let final_domain = if is_host_prefix || host_only {
+            clean_domain.to_owned()
+        } else {
+            format!(".{clean_domain}")
+        };
+        let final_path = if is_host_prefix || path.trim().is_empty() {
+            "/".to_owned()
+        } else {
+            path
+        };
+        let mut builder = WryCookie::build((name, value))
+            .domain(final_domain)
+            .path(final_path)
+            .secure(secure || is_secure_prefix)
+            .http_only(http_only);
+        if let Some(secs) = expires_at_secs
+            && let Ok(dt) = OffsetDateTime::from_unix_timestamp(secs)
+        {
+            builder = builder.expires(dt);
+        }
+        Some(builder.build())
+    }
+
+    fn to_wry_cookies(stored: &[ym_engine::StoredCookie]) -> Vec<WryCookie<'static>> {
+        let mut out = Vec::with_capacity(stored.len() + 16);
+        let mut yt_present = HashSet::<String>::new();
+        let mut google_present = HashSet::<String>::new();
+
+        for c in stored {
+            let dom = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
+            if dom == "youtube.com" || dom.ends_with(".youtube.com") {
+                yt_present.insert(c.name.clone());
+            } else if dom == "google.com" || dom.ends_with(".google.com") {
+                google_present.insert(c.name.clone());
+            }
+            if let Some(cookie) = build_wry_cookie(
+                c.name.clone(),
+                c.value.clone(),
+                c.domain.clone(),
+                c.host_only,
+                c.path.clone(),
+                c.secure,
+                c.http_only,
+                c.expires_at_secs,
+            ) {
+                out.push(cookie);
+            }
+        }
+
+        let mut mirrored_keys = HashSet::<(String, &'static str)>::new();
+        for c in stored {
+            if c.value.is_empty() || !GAIA_SHARED_COOKIES.contains(&c.name.as_str()) {
+                continue;
+            }
+            let dom = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
+            let target_domain = if (dom == "youtube.com" || dom.ends_with(".youtube.com"))
+                && !google_present.contains(&c.name)
+            {
+                Some("google.com")
+            } else if (dom == "google.com" || dom.ends_with(".google.com"))
+                && !yt_present.contains(&c.name)
+            {
+                Some("youtube.com")
+            } else {
+                None
+            };
+            if let Some(target) = target_domain
+                && mirrored_keys.insert((c.name.clone(), target))
+                && let Some(cookie) = build_wry_cookie(
+                    c.name.clone(),
+                    c.value.clone(),
+                    target.to_owned(),
+                    false,
+                    "/".to_owned(),
+                    c.secure || c.name.starts_with("__Secure-"),
+                    c.http_only,
+                    c.expires_at_secs,
+                )
+            {
+                out.push(cookie);
+            }
+        }
+        out
+    }
+
+    fn apply_cookies_on_webview(wv: &WebView, stored: &[ym_engine::StoredCookie]) {
+        for cookie in to_wry_cookies(stored) {
+            let _ = wv.set_cookie(&cookie);
+        }
+    }
+
+    fn collect_auth_cookies(wv: &WebView) -> Vec<ym_signin::SessionCookie> {
+        let mut seen = HashSet::<(String, String, String)>::new();
+        let mut collected = Vec::new();
+        for &(url, fallback_domain) in SYNC_URLS {
+            let Ok(list) = wv.cookies_for_url(url) else {
+                continue;
+            };
+            for cookie in list {
+                let name = cookie.name().to_owned();
+                let value = cookie.value().to_owned();
+                if name.is_empty() || value.is_empty() {
+                    continue;
+                }
+                let domain = cookie
+                    .domain()
+                    .map(|d| d.trim().trim_start_matches('.').to_owned())
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or_else(|| fallback_domain.to_owned());
+                let path = cookie
+                    .path()
+                    .map(|p| p.trim().to_owned())
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or_else(|| "/".to_owned());
+                if !seen.insert((domain.clone(), name.clone(), path.clone())) {
+                    continue;
+                }
+                let expires_at = cookie
+                    .expires_datetime()
+                    .map(|dt| (dt.unix_timestamp_nanos() / 1_000_000) as i64);
+                collected.push(ym_signin::SessionCookie {
+                    name,
+                    value,
+                    domain,
+                    path,
+                    secure: cookie.secure().unwrap_or(false)
+                        || cookie.name().starts_with("__Secure-")
+                        || cookie.name().starts_with("__Host-"),
+                    http_only: cookie.http_only().unwrap_or(false),
+                    expires_at,
+                });
+            }
+        }
+        collected
+    }
+
+    fn clear_auth_cookies(wv: &WebView) {
+        for &(url, fallback_domain) in SYNC_URLS {
+            let Ok(list) = wv.cookies_for_url(url) else {
+                continue;
+            };
+            for cookie in list {
+                let name = cookie.name();
+                if !AUTH_CLEAR_NAMES.contains(&name)
+                    && !name.starts_with("__Secure-1P")
+                    && !name.starts_with("__Secure-3P")
+                {
+                    continue;
+                }
+                let domain = cookie
+                    .domain()
+                    .map(str::to_owned)
+                    .filter(|d| !d.trim().is_empty())
+                    .unwrap_or_else(|| fallback_domain.to_owned());
+                let path = cookie
+                    .path()
+                    .map(str::to_owned)
+                    .filter(|p| !p.trim().is_empty())
+                    .unwrap_or_else(|| "/".to_owned());
+                let expired = WryCookie::build((name.to_owned(), String::new()))
+                    .domain(domain)
+                    .path(path)
+                    .secure(cookie.secure().unwrap_or(false) || name.starts_with("__Secure-") || name.starts_with("__Host-"))
+                    .http_only(cookie.http_only().unwrap_or(false))
+                    .expires(OffsetDateTime::UNIX_EPOCH)
+                    .build();
+                let _ = wv.set_cookie(&expired);
+            }
+        }
     }
 
     struct RawParentHandle(RawWindowHandle);
@@ -131,11 +373,11 @@ mod platform {
 
     pub(super) fn create_webview(
         raw_parent: RawWindowHandle,
-        initial_url: String,
         data_dir: Option<PathBuf>,
         sender: &UnboundedSender<BrowserEvent>,
         adblock: Arc<AtomicBool>,
         blocked_count: Arc<AtomicU64>,
+        seed_cookies: Arc<Mutex<Vec<ym_engine::StoredCookie>>>,
     ) -> Result<(), String> {
         if let Some(dir) = &data_dir {
             let _ = std::fs::create_dir_all(dir);
@@ -158,7 +400,7 @@ mod platform {
         );
 
         let builder = WebViewBuilder::new_with_web_context(&mut context)
-            .with_url(&initial_url)
+            .with_url("about:blank")
             .with_visible(false)
             .with_bounds(Rect {
                 position: PhysicalPosition::new(0i32, 0i32).into(),
@@ -223,7 +465,7 @@ mod platform {
                     || url == "about:blank"
                     || url.starts_with("data:")
                     || url.starts_with("blob:");
-                if allowed {
+                if allowed && url != "about:blank" {
                     let _ = nav_start.unbounded_send(BrowserEvent::LoadStarted(url));
                 }
                 allowed
@@ -243,12 +485,17 @@ mod platform {
                 }
                 NewWindowResponse::Deny
             })
-            .with_on_page_load_handler(move |event, url| match event {
-                PageLoadEvent::Started => {
-                    let _ = load_ev.unbounded_send(BrowserEvent::LoadStarted(url));
+            .with_on_page_load_handler(move |event, url| {
+                if url == "about:blank" {
+                    return;
                 }
-                PageLoadEvent::Finished => {
-                    let _ = load_ev.unbounded_send(BrowserEvent::LoadFinished(url));
+                match event {
+                    PageLoadEvent::Started => {
+                        let _ = load_ev.unbounded_send(BrowserEvent::LoadStarted(url));
+                    }
+                    PageLoadEvent::Finished => {
+                        let _ = load_ev.unbounded_send(BrowserEvent::LoadFinished(url));
+                    }
                 }
             })
             .with_document_title_changed_handler(move |title| {
@@ -257,14 +504,30 @@ mod platform {
 
         let parent = RawParentHandle(raw_parent);
         let webview = builder.build_as_child(&parent).map_err(|err| err.to_string())?;
+        if let Ok(cookies) = seed_cookies.lock()
+            && !cookies.is_empty()
+        {
+            apply_cookies_on_webview(&webview, &cookies);
+        }
         WEBVIEW.with(|slot| {
-            *slot.borrow_mut() = Some(ActiveWebView { webview, _context: context });
+            *slot.borrow_mut() = Some(ActiveWebView {
+                webview,
+                _context: context,
+                sender: sender.clone(),
+            });
         });
         Ok(())
     }
 
     pub(super) fn with_webview<R>(f: impl FnOnce(&WebView) -> R) -> Option<R> {
         WEBVIEW.with(|slot| slot.borrow().as_ref().map(|active| f(&active.webview)))
+    }
+
+    pub(super) fn apply_seed_cookies(stored: &[ym_engine::StoredCookie]) {
+        if stored.is_empty() {
+            return;
+        }
+        with_webview(|wv| apply_cookies_on_webview(wv, stored));
     }
 
     pub(super) fn clear_webview() {
@@ -274,19 +537,25 @@ mod platform {
         WEBVIEW.with(|slot| {
             slot.borrow_mut().take();
         });
+        #[cfg(target_os = "windows")]
+        WEBVIEW_HWND.with(|slot| slot.set(0));
     }
 
     #[cfg(target_os = "windows")]
     const WM_CREATE_WEBVIEW: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 0x42;
+    #[cfg(target_os = "windows")]
+    const WM_SYNC_COOKIES: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 0x43;
+    #[cfg(target_os = "windows")]
+    const WM_CLEAR_COOKIES: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 0x44;
 
     #[cfg(target_os = "windows")]
     pub(super) fn schedule_init(
         window: &gpui_kit::Window,
-        initial_url: String,
         data_dir: Option<PathBuf>,
         sender: UnboundedSender<BrowserEvent>,
         adblock: Arc<AtomicBool>,
         blocked_count: Arc<AtomicU64>,
+        seed_cookies: Arc<Mutex<Vec<ym_engine::StoredCookie>>>,
     ) -> Result<(), String> {
         use std::sync::atomic::{AtomicBool, Ordering};
         use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -298,14 +567,15 @@ mod platform {
 
         let hwnd_ptr = crate::desktop::window_hwnd(window).ok_or_else(|| "missing HWND".to_owned())?;
         let hwnd = HWND(hwnd_ptr);
+        WEBVIEW_HWND.with(|slot| slot.set(hwnd_ptr as isize));
         PENDING_INIT.with(|slot| {
             *slot.borrow_mut() = Some(PendingInit {
                 hwnd: hwnd_ptr as isize,
-                initial_url,
                 data_dir,
                 sender: sender.clone(),
                 adblock,
                 blocked_count,
+                seed_cookies,
             });
         });
 
@@ -324,6 +594,34 @@ mod platform {
         unsafe { PostMessageW(Some(hwnd), WM_CREATE_WEBVIEW, WPARAM(0), LPARAM(0)) }
             .map_err(|err| err.to_string())?;
         Ok(())
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn request_cookie_sync() {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+        let raw = WEBVIEW_HWND.with(|slot| slot.get());
+        if raw != 0 {
+            let hwnd = HWND(raw as *mut std::ffi::c_void);
+            // SAFETY: `hwnd` is the live subclassed top-level window; posting defers cookie extraction
+            // to the top-level message loop so WebView2 COM calls never re-enter GPUI borrows.
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_SYNC_COOKIES, WPARAM(0), LPARAM(0)) };
+        }
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(super) fn request_clear_cookies() {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+        let raw = WEBVIEW_HWND.with(|slot| slot.get());
+        if raw != 0 {
+            let hwnd = HWND(raw as *mut std::ffi::c_void);
+            // SAFETY: `hwnd` is the live subclassed top-level window; posting defers cookie clearing
+            // to the top-level message loop so WebView2 COM calls never re-enter GPUI borrows.
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_CLEAR_COOKIES, WPARAM(0), LPARAM(0)) };
+        }
     }
 
     #[cfg(target_os = "windows")]
@@ -349,17 +647,36 @@ mod platform {
                             let handle = raw_window_handle::Win32WindowHandle::new(non_zero);
                             create_webview(
                                 RawWindowHandle::Win32(handle),
-                                init.initial_url,
                                 init.data_dir,
                                 &init.sender,
                                 init.adblock,
                                 init.blocked_count,
+                                init.seed_cookies,
                             )
                         }
                         None => Err("null HWND".to_owned()),
                     };
                     let _ = init.sender.unbounded_send(BrowserEvent::Ready(outcome));
                 }
+            });
+            return LRESULT(0);
+        }
+        if message == WM_SYNC_COOKIES {
+            let _ = std::panic::catch_unwind(|| {
+                WEBVIEW.with(|slot| {
+                    if let Some(active) = slot.borrow().as_ref() {
+                        let cookies = collect_auth_cookies(&active.webview);
+                        if !cookies.is_empty() {
+                            let _ = active.sender.unbounded_send(BrowserEvent::CookiesCaptured(cookies));
+                        }
+                    }
+                });
+            });
+            return LRESULT(0);
+        }
+        if message == WM_CLEAR_COOKIES {
+            let _ = std::panic::catch_unwind(|| {
+                with_webview(clear_auth_cookies);
             });
             return LRESULT(0);
         }
@@ -375,16 +692,33 @@ mod platform {
     #[cfg(target_os = "macos")]
     pub(super) fn schedule_init(
         window: &gpui_kit::Window,
-        initial_url: String,
         data_dir: Option<PathBuf>,
         sender: UnboundedSender<BrowserEvent>,
         adblock: Arc<AtomicBool>,
         blocked_count: Arc<AtomicU64>,
+        seed_cookies: Arc<Mutex<Vec<ym_engine::StoredCookie>>>,
     ) -> Result<(), String> {
         let handle = HasWindowHandle::window_handle(window).map_err(|err| err.to_string())?;
-        let outcome = create_webview(handle.as_raw(), initial_url, data_dir, &sender, adblock, blocked_count);
+        let outcome = create_webview(handle.as_raw(), data_dir, &sender, adblock, blocked_count, seed_cookies);
         let _ = sender.unbounded_send(BrowserEvent::Ready(outcome));
         Ok(())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn request_cookie_sync() {
+        WEBVIEW.with(|slot| {
+            if let Some(active) = slot.borrow().as_ref() {
+                let cookies = collect_auth_cookies(&active.webview);
+                if !cookies.is_empty() {
+                    let _ = active.sender.unbounded_send(BrowserEvent::CookiesCaptured(cookies));
+                }
+            }
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn request_clear_cookies() {
+        with_webview(clear_auth_cookies);
     }
 
     pub(super) fn set_bounds(origin_x: i32, origin_y: i32, width: u32, height: u32) {
@@ -992,6 +1326,7 @@ pub struct BrowserHost {
     last_physical_bounds: Option<(i32, i32, u32, u32)>,
     adblock_enabled: Arc<AtomicBool>,
     blocked_count: Arc<AtomicU64>,
+    seed_cookies: Arc<Mutex<Vec<ym_engine::StoredCookie>>>,
     detected_media: Option<DetectedMedia>,
     detected_streams: Vec<DetectedMedia>,
     pending_gemini_prompt: Option<String>,
@@ -1022,6 +1357,7 @@ impl BrowserHost {
             last_physical_bounds: None,
             adblock_enabled: Arc::new(AtomicBool::new(true)),
             blocked_count: Arc::new(AtomicU64::new(0)),
+            seed_cookies: Arc::new(Mutex::new(Vec::new())),
             detected_media: None,
             detected_streams: Vec::new(),
             pending_gemini_prompt: None,
@@ -1030,6 +1366,35 @@ impl BrowserHost {
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             receiver: Some(receiver),
         }
+    }
+
+    pub fn set_seed_cookies(&mut self, cookies: Vec<ym_engine::StoredCookie>) {
+        if let Ok(mut slot) = self.seed_cookies.lock() {
+            *slot = cookies.clone();
+        }
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready {
+            platform::apply_seed_cookies(&cookies);
+        }
+    }
+
+    pub fn clear_google_cookies(&mut self) {
+        if let Ok(mut slot) = self.seed_cookies.lock() {
+            slot.clear();
+        }
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready {
+            platform::request_clear_cookies();
+        }
+    }
+
+    pub fn sync_cookies_if_auth_site(&self, url: &str) {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready && is_google_or_youtube_site(url) {
+            platform::request_cookie_sync();
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let _ = url;
     }
 
     pub fn set_pending_gemini_prompt(&mut self, prompt: String) {
@@ -1126,11 +1491,11 @@ impl BrowserHost {
                 self.status = BrowserStatus::Starting;
                 if let Err(err) = platform::schedule_init(
                     window,
-                    url,
                     data_dir,
                     self.sender.clone(),
                     self.adblock_enabled.clone(),
                     self.blocked_count.clone(),
+                    self.seed_cookies.clone(),
                 ) {
                     self.loading = false;
                     self.status = BrowserStatus::Failed(err);
@@ -1188,6 +1553,7 @@ impl BrowserHost {
                 self.sync_adblock_in_page();
                 self.try_inject_gemini_prompt(&url);
                 self.probe_media();
+                self.sync_cookies_if_auth_site(&url);
                 self.refresh_history();
                 Some(url)
             }
@@ -1216,6 +1582,7 @@ impl BrowserHost {
                 self.detected_streams = streams;
                 None
             }
+            BrowserEvent::CookiesCaptured(_) => None,
         }
     }
 
@@ -1362,4 +1729,19 @@ impl Drop for BrowserHost {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         platform::clear_webview();
     }
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn is_google_or_youtube_site(raw: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(raw) else {
+        return false;
+    };
+    let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+    host == "youtube.com"
+        || host.ends_with(".youtube.com")
+        || host == "youtu.be"
+        || host == "google.com"
+        || host.ends_with(".google.com")
+        || host.starts_with("www.google.")
+        || host.starts_with("accounts.google.")
 }

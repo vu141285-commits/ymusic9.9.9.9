@@ -19,7 +19,11 @@ fn main() {
     let pack_dir = out_arch.join("pack");
     println!("cargo:rerun-if-changed={}", bin_dir.display());
     println!("cargo:rerun-if-changed={}", pack_dir.display());
-    let binary = [bin_dir.join(exe_name), pack_dir.join(exe_name)].into_iter().find(|p| p.is_file());
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    let tools_win = manifest_dir.join("../../tools/windows").join(exe_name);
+    let binary = [bin_dir.join(exe_name), tools_win, pack_dir.join(exe_name)]
+        .into_iter()
+        .find(|p| p.is_file());
     if let Some(binary) = binary {
         println!("cargo:rustc-env=YM_FFMPEG_BIN={}", binary.display());
     }

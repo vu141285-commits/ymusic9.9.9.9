@@ -12,12 +12,28 @@ use crate::protocol::{Codes, Request, ServeError, serve};
 
 const CODES: Codes = Codes { request: "R20006", failure: "R20007" };
 
+/// A snapshot of one cookie in the store, suitable for syncing with an embedded browser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredCookie {
+    pub name: String,
+    pub value: String,
+    pub domain: String,
+    pub host_only: bool,
+    pub path: String,
+    pub secure: bool,
+    pub http_only: bool,
+    /// Unix timestamp in seconds, or `None` for session cookies.
+    pub expires_at_secs: Option<i64>,
+}
+
 /// The app's cookie store. Blocking: called off the engine thread.
 pub trait CookieJar: Send + Sync {
     /// name → value pairs the store would send to `url`.
     fn load_for_request(&self, url: &Url) -> Result<Vec<(String, String)>, BoxError>;
     /// Parses and stores `Set-Cookie` values received from `url`; unparseable ones are dropped.
     fn save_from_response(&self, url: &Url, set_cookies: &[String]) -> Result<(), BoxError>;
+    /// Snapshot of all unexpired cookies in the store.
+    fn export_all(&self) -> Result<Vec<StoredCookie>, BoxError>;
     /// Forgets every cookie (sign-out).
     fn clear(&self) -> Result<(), BoxError>;
 }
@@ -40,6 +56,11 @@ impl CookieJar for MemoryCookieJar {
             let _ = store.parse(set_cookie, url);
         }
         Ok(())
+    }
+
+    fn export_all(&self) -> Result<Vec<StoredCookie>, BoxError> {
+        let store = self.store.lock().unwrap();
+        Ok(export_all_from_store(&store))
     }
 
     fn clear(&self) -> Result<(), BoxError> {
@@ -86,6 +107,11 @@ impl CookieJar for PersistentCookieJar {
         (self.persist)(&bytes)
     }
 
+    fn export_all(&self) -> Result<Vec<StoredCookie>, BoxError> {
+        let store = self.store.lock().unwrap();
+        Ok(export_all_from_store(&store))
+    }
+
     fn clear(&self) -> Result<(), BoxError> {
         let bytes = {
             let mut store = self.store.lock().unwrap();
@@ -94,6 +120,33 @@ impl CookieJar for PersistentCookieJar {
         };
         (self.persist)(&bytes)
     }
+}
+
+fn export_all_from_store(store: &cookie_store::CookieStore) -> Vec<StoredCookie> {
+    store
+        .iter_unexpired()
+        .filter_map(|cookie| {
+            let (domain, host_only) = match &cookie.domain {
+                cookie_store::CookieDomain::HostOnly(domain) => (domain.clone(), true),
+                cookie_store::CookieDomain::Suffix(domain) => (domain.clone(), false),
+                _ => return None,
+            };
+            let expires_at_secs = match cookie.expires {
+                cookie_store::CookieExpiration::AtUtc(expires) => Some(expires.unix_timestamp()),
+                _ => None,
+            };
+            Some(StoredCookie {
+                name: cookie.name().to_owned(),
+                value: cookie.value().to_owned(),
+                domain,
+                host_only,
+                path: String::from(&cookie.path),
+                secure: cookie.secure().unwrap_or(false),
+                http_only: cookie.http_only().unwrap_or(false),
+                expires_at_secs,
+            })
+        })
+        .collect()
 }
 
 /// The JVM app's jar document (`PersistentCookieStore`): `{"cookies": [{name, value, expiresAt (epoch

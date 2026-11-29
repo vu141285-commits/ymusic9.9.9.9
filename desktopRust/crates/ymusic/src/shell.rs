@@ -177,6 +177,7 @@ enum Section {
     Gemini,
     AiStudio,
     GitHub,
+    YouTube,
     Feedback,
 }
 
@@ -184,10 +185,18 @@ impl Section {
     const GROUPS: [&'static [Section]; 3] = [
         &[Section::Discover, Section::YtMusic, Section::Library],
         &[Section::PlayAgain, Section::Downloads, Section::Settings],
-        &[Section::Bing, Section::Gmail, Section::Gemini, Section::AiStudio, Section::GitHub, Section::Feedback],
+        &[
+            Section::YouTube,
+            Section::Bing,
+            Section::Gmail,
+            Section::Gemini,
+            Section::AiStudio,
+            Section::GitHub,
+            Section::Feedback,
+        ],
     ];
 
-    const ALL: [Section; 13] = [
+    const ALL: [Section; 14] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -195,6 +204,7 @@ impl Section {
         Section::Downloads,
         Section::Settings,
         Section::Donate,
+        Section::YouTube,
         Section::Bing,
         Section::Gmail,
         Section::Gemini,
@@ -225,6 +235,7 @@ impl Section {
             Section::Downloads => "downloads",
             Section::Settings => "settings",
             Section::Donate => "donate",
+            Section::YouTube => "youtube",
             Section::Bing => "bing",
             Section::Gmail => "gmail",
             Section::Gemini => "gemini",
@@ -240,6 +251,7 @@ impl Section {
 
     fn label(self) -> &'static str {
         match self {
+            Section::YouTube => "YouTube",
             Section::Bing => "Bing",
             Section::Gmail => "vu141285@gmail.com",
             Section::Gemini => "Gemini AI",
@@ -254,7 +266,12 @@ impl Section {
                 Section::Settings => Str::SectionSettings,
                 Section::Donate => Str::SectionDonate,
                 Section::Feedback => Str::SectionFeedback,
-                Section::Bing | Section::Gmail | Section::Gemini | Section::AiStudio | Section::GitHub => {
+                Section::YouTube
+                | Section::Bing
+                | Section::Gmail
+                | Section::Gemini
+                | Section::AiStudio
+                | Section::GitHub => {
                     unreachable!()
                 }
             }),
@@ -270,6 +287,7 @@ impl Section {
             Section::Downloads => Icon::new(MaterialIcon::FileDownloadOutlined),
             Section::Settings => Icon::new(MaterialIcon::SettingsOutlined),
             Section::Donate => Icon::new(MaterialIcon::FavoriteBorderOutlined),
+            Section::YouTube => Icon::empty().path(crate::assets::YOUTUBE_ICON),
             Section::Bing => Icon::empty().path(crate::assets::BING_ICON),
             Section::Gmail => Icon::new(MaterialIcon::EmailOutlined),
             Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
@@ -628,6 +646,8 @@ pub struct Shell {
     browser_fullscreen: bool,
     browser: BrowserHost,
     browser_bounds: std::rc::Rc<Cell<Bounds<Pixels>>>,
+    browser_cookie_sync_in_flight: bool,
+    browser_cookie_sig: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -791,6 +811,11 @@ impl Shell {
         let mut browser = BrowserHost::new();
         let adblock_on = settings.get_raw(ADBLOCK_KEY).ok().flatten().is_none_or(|raw| raw != "false");
         browser.set_adblock_enabled(adblock_on);
+        if let Ok(cookies) = cx.global::<AppGraph>().cookies.export_all()
+            && !cookies.is_empty()
+        {
+            browser.set_seed_cookies(cookies);
+        }
         if let Some(mut browser_events) = browser.take_receiver() {
             cx.spawn_in(window, async move |this, cx| {
                 use futures::StreamExt;
@@ -841,6 +866,8 @@ impl Shell {
             browser_fullscreen: false,
             browser,
             browser_bounds: std::rc::Rc::new(Cell::new(Bounds::default())),
+            browser_cookie_sync_in_flight: false,
+            browser_cookie_sig: None,
             section,
             discover_tab,
             music_tab,
@@ -1755,8 +1782,16 @@ impl Shell {
                 root.update(cx, |root, cx| root.reload(cx));
             }
         }
-        if signed_in && let Some(downloads) = &self.downloads {
-            downloads.update(cx, |downloads, _| downloads.signed_in());
+        if signed_in {
+            if let Ok(cookies) = cx.global::<AppGraph>().cookies.export_all() {
+                self.browser.set_seed_cookies(cookies);
+            }
+            if let Some(downloads) = &self.downloads {
+                downloads.update(cx, |downloads, _| downloads.signed_in());
+            }
+        } else {
+            self.browser_cookie_sig = None;
+            self.browser.clear_google_cookies();
         }
     }
 
@@ -1949,6 +1984,11 @@ impl Shell {
         if !self.omnibox.focus_handle(cx).is_focused(window) {
             self.omnibox.update(cx, |state, cx| state.set_value(url.clone(), window, cx));
         }
+        if let Ok(cookies) = cx.global::<AppGraph>().cookies.export_all()
+            && !cookies.is_empty()
+        {
+            self.browser.set_seed_cookies(cookies);
+        }
         self.browser.navigate(url, Self::browser_data_dir(cx), window);
         cx.notify();
     }
@@ -1996,6 +2036,10 @@ impl Shell {
     }
 
     fn on_browser_event(&mut self, event: BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let BrowserEvent::CookiesCaptured(cookies) = event {
+            self.sync_cookies_from_browser(cookies, cx);
+            return;
+        }
         if let Some(url) = self.browser.handle_event(event)
             && self.browser_open
             && !self.omnibox_open
@@ -2004,6 +2048,87 @@ impl Shell {
             self.omnibox.update(cx, |state, cx| state.set_value(url, window, cx));
         }
         cx.notify();
+    }
+
+    fn sync_cookies_from_browser(&mut self, captured: Vec<ym_signin::SessionCookie>, cx: &mut Context<Self>) {
+        if self.guest || self.browser_cookie_sync_in_flight {
+            return;
+        }
+        let cookies = with_mirrored_gaia_cookies(captured);
+        if !ym_signin::looks_signed_in(&cookies) {
+            return;
+        }
+        let sig = browser_cookie_signature(&cookies);
+        if self.browser_cookie_sig == Some(sig) {
+            return;
+        }
+        self.browser_cookie_sync_in_flight = true;
+        let signed_in = AccountController::global(cx).read(cx).signed_in;
+        let graph = cx.global::<AppGraph>();
+        let (jar, engines, log) = (graph.cookies.clone(), graph.engines.clone(), graph.log.fork("browser-cookies"));
+        let task = on_core(cx, async move {
+            let existing = tokio::task::spawn_blocking({
+                let jar = jar.clone();
+                move || jar.export_all().unwrap_or_default()
+            })
+            .await
+            .unwrap_or_default();
+
+            if signed_in && same_auth_identity(&existing, &cookies) {
+                let mut to_save = Vec::new();
+                for cookie in &cookies {
+                    let domain = ym_signin::import_domain(cookie);
+                    let already_matches = existing.iter().any(|old| {
+                        old.name == cookie.name
+                            && old.value == cookie.value
+                            && old.domain.trim_start_matches('.').eq_ignore_ascii_case(domain)
+                    });
+                    if !already_matches {
+                        to_save.push(cookie.clone());
+                    }
+                }
+                if !to_save.is_empty() {
+                    let jar_write = jar.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        for cookie in &to_save {
+                            if let Ok(url) = url::Url::parse(&format!("https://{}/", ym_signin::import_domain(cookie))) {
+                                let _ = jar_write.save_from_response(&url, &[ym_signin::to_set_cookie(cookie)]);
+                            }
+                        }
+                    })
+                    .await;
+                }
+                let updated = tokio::task::spawn_blocking(move || jar.export_all().unwrap_or_default())
+                    .await
+                    .unwrap_or_default();
+                return (false, Some(sig), updated);
+            }
+
+            let ok = crate::signin::sign_in_with_cookies(cookies, jar.clone(), engines, &log).await.is_ok();
+            let updated = tokio::task::spawn_blocking(move || jar.export_all().unwrap_or_default())
+                .await
+                .unwrap_or_default();
+            (ok, ok.then_some(sig), updated)
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            this.update(cx, |shell, cx| {
+                shell.browser_cookie_sync_in_flight = false;
+                if let Some((trigger_login, saved_sig, updated_cookies)) = result {
+                    if let Some(s) = saved_sig {
+                        shell.browser_cookie_sig = Some(s);
+                    }
+                    if !updated_cookies.is_empty() {
+                        shell.browser.set_seed_cookies(updated_cookies);
+                    }
+                    if trigger_login {
+                        AccountController::global(cx).update(cx, |controller, cx| controller.on_login_complete(cx));
+                    }
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(super) fn close_browser(&mut self, cx: &mut Context<Self>) {
@@ -2375,6 +2500,7 @@ impl Shell {
             }
             Section::Settings => page(self.settings_view(cx), window),
             Section::Donate
+            | Section::YouTube
             | Section::Gmail
             | Section::Bing
             | Section::Gemini
@@ -3765,7 +3891,9 @@ impl Shell {
             .when(selected, |entry| entry.bg(container.ground))
             .hover(move |style| style.bg(if selected { container.ground.blend(hover) } else { hover }))
             .on_click(cx.listener(move |shell, _, window, cx| {
-                if section == Section::Bing {
+                if section == Section::YouTube {
+                    shell.open_in_browser(YOUTUBE_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::Bing {
                     shell.open_in_browser(BING_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::Gmail {
                     shell.open_in_browser(GMAIL_HOME_URL.to_owned(), window, cx);
@@ -4687,4 +4815,85 @@ fn clean_browser_media_title(raw: &str, fallback: &str) -> String {
         .unwrap_or(trimmed)
         .trim();
     if stripped.is_empty() { fallback.to_owned() } else { stripped.to_owned() }
+}
+
+fn with_mirrored_gaia_cookies(mut cookies: Vec<ym_signin::SessionCookie>) -> Vec<ym_signin::SessionCookie> {
+    const GAIA_SHARED: &[&str] = &[
+        "SID",
+        "HSID",
+        "SSID",
+        "APISID",
+        "SAPISID",
+        "SIDCC",
+        "__Secure-1PSID",
+        "__Secure-3PSID",
+        "__Secure-1PAPISID",
+        "__Secure-3PAPISID",
+        "__Secure-1PSIDTS",
+        "__Secure-3PSIDTS",
+        "__Secure-1PSIDCC",
+        "__Secure-3PSIDCC",
+    ];
+    let mut yt_names = std::collections::HashSet::<String>::new();
+    let mut google_names = std::collections::HashSet::<String>::new();
+    for c in &cookies {
+        let dom = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
+        if dom == "youtube.com" || dom.ends_with(".youtube.com") {
+            yt_names.insert(c.name.clone());
+        } else if dom == "google.com" || dom.ends_with(".google.com") {
+            google_names.insert(c.name.clone());
+        }
+    }
+    let mut additions = Vec::new();
+    let mut mirrored = std::collections::HashSet::<(String, &'static str)>::new();
+    for c in &cookies {
+        if c.value.is_empty() || !GAIA_SHARED.contains(&c.name.as_str()) {
+            continue;
+        }
+        let dom = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
+        let target = if (dom == "google.com" || dom.ends_with(".google.com")) && !yt_names.contains(&c.name) {
+            Some("youtube.com")
+        } else if (dom == "youtube.com" || dom.ends_with(".youtube.com")) && !google_names.contains(&c.name) {
+            Some("google.com")
+        } else {
+            None
+        };
+        if let Some(target_domain) = target && mirrored.insert((c.name.clone(), target_domain)) {
+            additions.push(ym_signin::SessionCookie {
+                name: c.name.clone(),
+                value: c.value.clone(),
+                domain: target_domain.to_owned(),
+                path: "/".to_owned(),
+                secure: c.secure || c.name.starts_with("__Secure-"),
+                http_only: c.http_only,
+                expires_at: c.expires_at,
+            });
+        }
+    }
+    cookies.extend(additions);
+    cookies
+}
+
+fn browser_cookie_signature(cookies: &[ym_signin::SessionCookie]) -> u64 {
+    use std::hash::{Hash, Hasher};
+
+    let mut entries: Vec<(&str, &str, &str)> = cookies
+        .iter()
+        .map(|c| (c.domain.trim_start_matches('.'), c.name.as_str(), c.value.as_str()))
+        .collect();
+    entries.sort_unstable();
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    entries.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn same_auth_identity(existing: &[ym_engine::StoredCookie], captured: &[ym_signin::SessionCookie]) -> bool {
+    for key in ["SAPISID", "SID", "__Secure-1PAPISID", "__Secure-3PAPISID", "LOGIN_INFO"] {
+        let old = existing.iter().find(|c| c.name == key && !c.value.is_empty()).map(|c| c.value.as_str());
+        let new = captured.iter().find(|c| c.name == key && !c.value.is_empty()).map(|c| c.value.as_str());
+        if let (Some(a), Some(b)) = (old, new) {
+            return a == b;
+        }
+    }
+    true
 }

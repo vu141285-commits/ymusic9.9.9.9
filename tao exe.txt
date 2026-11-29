@@ -61,3 +61,38 @@ cd "/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic/ymusic9.9.9.9/desktop
 touch crates/ymusic/src/assets.rs crates/ymusic/src/adblock.rs crates/ymusic/src/browser_view.rs crates/ymusic/src/shell.rs
 bash tools/package-windows.sh
 cmd.exe //c start "" "$(cygpath -w target/bundle/YMusic/YMusic.exe)"
+
+cd "/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic/ymusic9.9.9.9/desktopRust"
+touch crates/ym-engine/src/cookie.rs crates/ym-engine/src/lib.rs crates/ymusic/src/browser_view.rs crates/ymusic/src/shell.rs crates/ymusic/src/assets.rs
+bash tools/package-windows.sh --setup && powershell.exe -Command "Start-Process 'target\bundle\YMusic-9.9.9.9-windows-x64-setup.exe'"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+taskkill //F //IM YMusic.exe 2>/dev/null || true
+if [ ! -f "/c/Program Files/nodejs/node.exe" ]; then
+  powershell.exe -Command "winget install -e --id OpenJS.NodeJS.LTS --accept-package-agreements --accept-source-agreements"
+fi
+export PATH="/c/Program Files/nodejs:/c/msys64/ucrt64/bin:/ucrt64/bin:$PATH"
+export TMP="/c/Users/lenanalebaobao/AppData/Local/Temp"
+export TEMP="$TMP"
+export TMPDIR="$TMP"
+cd "/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic/ymusic9.9.9.9"
+powershell.exe -Command ".\gradlew.bat :engine-js:closureJs :engine-js:closurePlayerJs"
+cd "/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic/ymusic9.9.9.9/desktopRust"
+sed -i 's/\r$//' tools/package-windows.sh
+touch crates/ymusic/src/adblock.rs crates/ymusic/src/assets.rs crates/ymusic/src/browser_view.rs crates/ymusic/src/shell.rs
+bash tools/package-windows.sh --setup
+powershell.exe -Command "Start-Process 'target\bundle\YMusic-9.9.9.9-windows-x64-setup.exe'"
