@@ -11,6 +11,7 @@ mod app_update;
 mod assets;
 mod audio_effects;
 mod audio_only;
+mod browser_cookie_dialog;
 mod browser_download_dialog;
 mod browser_view;
 mod caption_style;

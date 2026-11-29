@@ -37,6 +37,11 @@ pub const YOUTUBE_ICON: &str = "brand/youtube.svg";
 
 const YOUTUBE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" fill-rule="evenodd" d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.6 12 3.6 12 3.6s-7.5 0-9.4.5A3 3 0 0 0 .5 6.2 31.4 31.4 0 0 0 0 12a31.4 31.4 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.5 9.4.5 9.4.5s7.5 0 9.4-.5a3 3 0 0 0 2.1-2.1A31.4 31.4 0 0 0 24 12a31.4 31.4 0 0 0-.5-5.8ZM9.6 15.6V8.4l6.3 3.6-6.3 3.6Z"/></svg>"#;
 
+/// Monochrome cookie mark, tinted by its text color.
+pub const COOKIE_ICON: &str = "brand/cookie.svg";
+
+const COOKIE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M21.95 10.99c-1.79-.03-3.7-1.95-2.68-4.22-2.97 1-5.78-1.59-5.19-4.56C7.11.74 2 6.41 2 12c0 5.52 4.48 10 10 10 5.89 0 10.54-5.08 9.95-11.01M8.5 15c-.83 0-1.5-.67-1.5-1.5S7.67 12 8.5 12s1.5.67 1.5 1.5S9.33 15 8.5 15m2-5C9.67 10 9 9.33 9 8.5S9.67 7 10.5 7s1.5.67 1.5 1.5-.67 1.5-1.5 1.5m4.5 6c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1"/></svg>"#;
+
 /// The JVM cookie guide's pointer (its `drawCursor` path), with the tip 5 across and 1 down in its 20 box.
 pub const GUIDE_CURSOR_ICON: &str = "guide/cursor.svg";
 
@@ -362,6 +367,9 @@ impl AssetSource for AppAssets {
         }
         if path == YOUTUBE_ICON {
             return Ok(Some(Cow::Borrowed(YOUTUBE_SVG)));
+        }
+        if path == COOKIE_ICON {
+            return Ok(Some(Cow::Borrowed(COOKIE_SVG)));
         }
         if path == GUIDE_CURSOR_ICON {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/guide-cursor.svg"))));

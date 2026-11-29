@@ -2131,6 +2131,29 @@ impl Shell {
         .detach();
     }
 
+    pub(crate) fn apply_imported_browser_cookies(
+        &mut self,
+        stored_cookies: Vec<ym_engine::StoredCookie>,
+        sig: u64,
+        refresh_account: bool,
+        cx: &mut Context<Self>,
+    ) {
+        self.browser_cookie_sig = Some(sig);
+        self.browser.import_cookies(stored_cookies);
+        if refresh_account {
+            AccountController::global(cx).update(cx, |controller, cx| controller.on_login_complete(cx));
+        }
+        if self.browser_open {
+            self.browser.reload();
+        }
+        cx.notify();
+    }
+
+    fn open_cookie_import_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let current_url = self.browser.url().to_owned();
+        crate::browser_cookie_dialog::BrowserCookieImportDialog::open(current_url, window, cx);
+    }
+
     pub(super) fn close_browser(&mut self, cx: &mut Context<Self>) {
         if !self.browser_open {
             return;
@@ -2855,6 +2878,22 @@ impl Shell {
                         })),
                 )
             })
+            .child(
+                Button::new("wv-import-cookie")
+                    .outline()
+                    .small()
+                    .rounded(ButtonRounded::Size(px(999.)))
+                    .tooltip(if vi {
+                        "Import cookie vào trình duyệt (JSON, Netscape cookies.txt, Header, cURL)"
+                    } else {
+                        "Import cookies into browser (JSON, Netscape, Header, cURL)"
+                    })
+                    .icon(Icon::empty().path(crate::assets::COOKIE_ICON))
+                    .label("Import Cookie")
+                    .on_click(cx.listener(|shell, _, window, cx| {
+                        shell.open_cookie_import_dialog(window, cx);
+                    })),
+            )
             .child(adblock_btn)
             .child(open_ext_btn)
             .child(fullscreen_btn)
@@ -4817,7 +4856,7 @@ fn clean_browser_media_title(raw: &str, fallback: &str) -> String {
     if stripped.is_empty() { fallback.to_owned() } else { stripped.to_owned() }
 }
 
-fn with_mirrored_gaia_cookies(mut cookies: Vec<ym_signin::SessionCookie>) -> Vec<ym_signin::SessionCookie> {
+pub(crate) fn with_mirrored_gaia_cookies(mut cookies: Vec<ym_signin::SessionCookie>) -> Vec<ym_signin::SessionCookie> {
     const GAIA_SHARED: &[&str] = &[
         "SID",
         "HSID",
@@ -4874,7 +4913,7 @@ fn with_mirrored_gaia_cookies(mut cookies: Vec<ym_signin::SessionCookie>) -> Vec
     cookies
 }
 
-fn browser_cookie_signature(cookies: &[ym_signin::SessionCookie]) -> u64 {
+pub(crate) fn browser_cookie_signature(cookies: &[ym_signin::SessionCookie]) -> u64 {
     use std::hash::{Hash, Hasher};
 
     let mut entries: Vec<(&str, &str, &str)> = cookies

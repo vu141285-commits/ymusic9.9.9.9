@@ -1378,6 +1378,27 @@ impl BrowserHost {
         }
     }
 
+    pub fn import_cookies(&mut self, cookies: Vec<ym_engine::StoredCookie>) {
+        if cookies.is_empty() {
+            return;
+        }
+        if let Ok(mut slot) = self.seed_cookies.lock() {
+            for incoming in &cookies {
+                let incoming_dom = incoming.domain.trim_start_matches('.');
+                slot.retain(|old| {
+                    !(old.name == incoming.name
+                        && old.path == incoming.path
+                        && old.domain.trim_start_matches('.').eq_ignore_ascii_case(incoming_dom))
+                });
+                slot.push(incoming.clone());
+            }
+        }
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready {
+            platform::apply_seed_cookies(&cookies);
+        }
+    }
+
     pub fn clear_google_cookies(&mut self) {
         if let Ok(mut slot) = self.seed_cookies.lock() {
             slot.clear();
