@@ -5,6 +5,11 @@
 const SAFE_HOSTS: &[&str] = &[
     "accounts.google.com",
     "apis.google.com",
+    "gemini.google.com",
+    "aistudio.google.com",
+    "generativelanguage.googleapis.com",
+    "lh3.googleusercontent.com",
+    "ogs.google.com",
     "ssl.gstatic.com",
     "www.gstatic.com",
     "fonts.googleapis.com",

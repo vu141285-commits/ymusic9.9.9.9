@@ -77,6 +77,7 @@ const CHROME_OMNIBOX_SUBMIT: usize = 12;
 const CHROME_BROWSER_GOOGLE: usize = 13;
 const CHROME_BROWSER_BING: usize = 14;
 const CHROME_BROWSER_YOUTUBE: usize = 15;
+const CHROME_BROWSER_GEMINI: usize = 16;
 
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
@@ -86,6 +87,7 @@ const OMNIBOX_SUGGEST_DEBOUNCE: Duration = Duration::from_millis(220);
 const YOUTUBE_HOME_URL: &str = "https://www.youtube.com";
 const GOOGLE_HOME_URL: &str = "https://www.google.com";
 const BING_HOME_URL: &str = "https://www.bing.com";
+const GEMINI_HOME_URL: &str = "https://gemini.google.com/app";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
 
 /// The visible page's scroll container: the bars lift while it is scrolled from its top (the JVM
@@ -168,6 +170,7 @@ enum Section {
     Donate,
     Bing,
     Gmail,
+    Gemini,
     Feedback,
 }
 
@@ -175,10 +178,10 @@ impl Section {
     const GROUPS: [&'static [Section]; 3] = [
         &[Section::Discover, Section::YtMusic, Section::Library],
         &[Section::PlayAgain, Section::Downloads, Section::Settings],
-        &[Section::Bing, Section::Gmail, Section::Feedback],
+        &[Section::Bing, Section::Gmail, Section::Gemini, Section::Feedback],
     ];
 
-    const ALL: [Section; 10] = [
+    const ALL: [Section; 11] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -188,6 +191,7 @@ impl Section {
         Section::Donate,
         Section::Bing,
         Section::Gmail,
+        Section::Gemini,
         Section::Feedback,
     ];
 
@@ -215,6 +219,7 @@ impl Section {
             Section::Donate => "donate",
             Section::Bing => "bing",
             Section::Gmail => "gmail",
+            Section::Gemini => "gemini",
             Section::Feedback => "feedback",
         }
     }
@@ -227,6 +232,7 @@ impl Section {
         match self {
             Section::Bing => "Bing",
             Section::Gmail => "vu141285@gmail.com",
+            Section::Gemini => "Gemini AI",
             other => t(match other {
                 Section::Discover => Str::SectionDiscover,
                 Section::YtMusic => Str::SectionYtMusic,
@@ -236,7 +242,7 @@ impl Section {
                 Section::Settings => Str::SectionSettings,
                 Section::Donate => Str::SectionDonate,
                 Section::Feedback => Str::SectionFeedback,
-                Section::Bing | Section::Gmail => unreachable!(),
+                Section::Bing | Section::Gmail | Section::Gemini => unreachable!(),
             }),
         }
     }
@@ -252,6 +258,7 @@ impl Section {
             Section::Donate => Icon::new(MaterialIcon::FavoriteBorderOutlined),
             Section::Bing => Icon::empty().path(crate::assets::BING_ICON),
             Section::Gmail => Icon::new(MaterialIcon::EmailOutlined),
+            Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
             Section::Feedback => auto_mirrored(MaterialIcon::ChatOutlined),
         }
     }
@@ -435,6 +442,7 @@ enum SoundDialog {
 enum OmniboxEngine {
     Google,
     Bing,
+    Gemini,
     YouTube,
     Music,
 }
@@ -444,6 +452,7 @@ impl OmniboxEngine {
         match self {
             Self::Google => "google",
             Self::Bing => "bing",
+            Self::Gemini => "gemini",
             Self::YouTube => "youtube",
             Self::Music => "music",
         }
@@ -452,6 +461,7 @@ impl OmniboxEngine {
     fn from_key(key: &str) -> Self {
         match key {
             "bing" => Self::Bing,
+            "gemini" => Self::Gemini,
             "youtube" => Self::YouTube,
             "music" => Self::Music,
             _ => Self::Google,
@@ -461,7 +471,8 @@ impl OmniboxEngine {
     fn next(self) -> Self {
         match self {
             Self::Google => Self::Bing,
-            Self::Bing => Self::YouTube,
+            Self::Bing => Self::Gemini,
+            Self::Gemini => Self::YouTube,
             Self::YouTube => Self::Music,
             Self::Music => Self::Google,
         }
@@ -471,6 +482,7 @@ impl OmniboxEngine {
         match self {
             Self::Google => "Google",
             Self::Bing => "Bing",
+            Self::Gemini => "Gemini",
             Self::YouTube => "YouTube",
             Self::Music => "YT Music",
         }
@@ -484,6 +496,9 @@ impl OmniboxEngine {
             }
             Self::Bing => {
                 if vi { "Tìm kiếm trên Bing hoặc nhập URL" } else { "Search Bing or type a URL" }.into()
+            }
+            Self::Gemini => {
+                if vi { "Hỏi Gemini AI hoặc nhập URL" } else { "Ask Gemini AI or type a URL" }.into()
             }
             Self::YouTube => t(Str::SearchYoutube).into(),
             Self::Music => t(Str::YtmusicSearchHint).into(),
@@ -1863,6 +1878,7 @@ impl Shell {
             let fetch = cx.update(|cx| {
                 on_core(cx, async move {
                     match mode {
+                        OmniboxEngine::Gemini => Ok(Vec::new()),
                         OmniboxEngine::Music => engine.music_search_suggestions(&trimmed, &log).await,
                         OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::YouTube => {
                             engine.search_suggestions(&trimmed, &log).await
@@ -1919,6 +1935,48 @@ impl Shell {
         }
         self.browser.navigate(url, Self::browser_data_dir(cx), window);
         cx.notify();
+    }
+
+    fn ask_gemini(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
+        let trimmed = prompt.trim().to_owned();
+        if !trimmed.is_empty() {
+            self.browser.set_pending_gemini_prompt(trimmed);
+        }
+        self.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
+    }
+
+    fn ask_gemini_about_current_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let vi = ym_i18n::current_locale().starts_with("vi");
+        let current_url = unwrap_google_redirect(self.browser.url());
+        let title = self.browser.title().trim().to_owned();
+        let prompt = if is_youtube_url(&current_url) {
+            if vi {
+                if title.is_empty() {
+                    format!("Hãy tóm tắt nội dung video YouTube này bằng tiếng Việt: {current_url}")
+                } else {
+                    format!("Hãy tóm tắt nội dung video YouTube \"{title}\" ({current_url}) bằng tiếng Việt.")
+                }
+            } else if title.is_empty() {
+                format!("Summarize this YouTube video: {current_url}")
+            } else {
+                format!("Summarize this YouTube video \"{title}\" ({current_url}).")
+            }
+        } else if !current_url.is_empty() {
+            if vi {
+                if title.is_empty() {
+                    format!("Hãy tóm tắt và giải thích nội dung trang này bằng tiếng Việt: {current_url}")
+                } else {
+                    format!("Hãy tóm tắt và giải thích trang \"{title}\" ({current_url}) bằng tiếng Việt.")
+                }
+            } else if title.is_empty() {
+                format!("Summarize and explain this page: {current_url}")
+            } else {
+                format!("Summarize and explain \"{title}\" ({current_url}).")
+            }
+        } else {
+            String::new()
+        };
+        self.ask_gemini(prompt, window, cx);
     }
 
     fn on_browser_event(&mut self, event: BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -2128,6 +2186,10 @@ impl Shell {
                 self.open_in_browser(BING_HOME_URL.to_owned(), window, cx);
                 return;
             }
+            if engine == OmniboxEngine::Gemini {
+                self.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
+                return;
+            }
             cx.notify();
             return;
         }
@@ -2136,7 +2198,9 @@ impl Shell {
         self.save_omnibox_history(history, cx);
         self.omnibox.update(cx, |state, cx| state.set_value(query.clone(), window, cx));
         if let Some(url) = parse_web_url(&query) {
-            if !matches!(engine, OmniboxEngine::Google | OmniboxEngine::Bing) && is_youtube_url(&url) {
+            if !matches!(engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini)
+                && is_youtube_url(&url)
+            {
                 self.open_link(url, window, cx);
             } else {
                 self.open_in_browser(url, window, cx);
@@ -2152,6 +2216,10 @@ impl Shell {
             OmniboxEngine::Bing => {
                 let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
                 self.open_in_browser(format!("https://www.bing.com/search?q={encoded}"), window, cx);
+                return;
+            }
+            OmniboxEngine::Gemini => {
+                self.ask_gemini(query, window, cx);
                 return;
             }
             OmniboxEngine::YouTube => self.search_online(query, window, cx),
@@ -2290,7 +2358,7 @@ impl Shell {
                 page(self.feedback.get_or_insert_with(|| cx.new(|_| FeedbackView::new())).clone(), window)
             }
             Section::Settings => page(self.settings_view(cx), window),
-            Section::Donate | Section::Gmail | Section::Bing => div().into_any_element(),
+            Section::Donate | Section::Gmail | Section::Bing | Section::Gemini => div().into_any_element(),
         }
     }
 
@@ -2395,6 +2463,7 @@ impl Shell {
         let vi = ym_i18n::current_locale().starts_with("vi");
         let current_url = self.browser.url().to_owned();
         let unwrapped_url = unwrap_google_redirect(&current_url);
+        let is_gemini_page = unwrapped_url.to_ascii_lowercase().contains("gemini.google.com");
         let detected = self.browser.detected_media().cloned();
         let yt_action_url = if is_youtube_url(&unwrapped_url) {
             Some(unwrapped_url)
@@ -2618,6 +2687,27 @@ impl Shell {
                         })),
                 )
             })
+            .when(!is_gemini_page, |bar| {
+                let gemini_tip: SharedString = if vi {
+                    "Hỏi hoặc tóm tắt trang/video này bằng Gemini AI"
+                } else {
+                    "Ask or summarize this page/video with Gemini AI"
+                }
+                .into();
+                bar.child(
+                    Button::new("wv-ask-gemini")
+                        .outline()
+                        .small()
+                        .rounded(ButtonRounded::Size(px(999.)))
+                        .tooltip(gemini_tip.clone())
+                        .accessibility_label(gemini_tip)
+                        .icon(Icon::empty().path(crate::assets::GEMINI_ICON))
+                        .label(if vi { "Hỏi Gemini" } else { "Ask Gemini" })
+                        .on_click(cx.listener(|shell, _, window, cx| {
+                            shell.ask_gemini_about_current_page(window, cx);
+                        })),
+                )
+            })
             .child(adblock_btn)
             .child(open_ext_btn)
             .child(fullscreen_btn)
@@ -2778,6 +2868,7 @@ impl Shell {
                         row.child(match engine {
                             OmniboxEngine::Google => google_wordmark().into_any_element(),
                             OmniboxEngine::Bing => bing_wordmark().into_any_element(),
+                            OmniboxEngine::Gemini => gemini_wordmark().into_any_element(),
                             OmniboxEngine::YouTube | OmniboxEngine::Music => div()
                                 .text_xs()
                                 .font_medium()
@@ -2789,7 +2880,7 @@ impl Shell {
                     .child(Icon::new(MaterialIcon::KeyboardArrowDown).size(px(14.)).text_color(theme.muted_foreground)),
             );
 
-        let alt_engine = if matches!(engine, OmniboxEngine::Google | OmniboxEngine::Bing) {
+        let alt_engine = if matches!(engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini) {
             OmniboxEngine::YouTube
         } else {
             OmniboxEngine::Google
@@ -2891,6 +2982,26 @@ impl Shell {
                     .items_center()
                     .child(bing_b_badge(16., &theme))
                     .when(wide, |row| row.child(bing_wordmark())),
+            );
+
+        let gemini_home_tip: SharedString =
+            if vi { "Mở Gemini AI trong ứng dụng" } else { "Open Gemini AI in app" }.into();
+        let gemini_home = Button::new("browser-gemini-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(8.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(gemini_home_tip.clone())
+            .accessibility_label(gemini_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(gemini_badge(16., &theme))
+                    .when(wide, |row| row.child(gemini_wordmark())),
             );
 
         let pill_bg = if focused { theme.background } else { theme.secondary.opacity(0.65) };
@@ -2996,7 +3107,8 @@ impl Shell {
                     .flex_shrink_0()
                     .child(self.chrome_focus.button(CHROME_BROWSER_YOUTUBE, youtube_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_GOOGLE, google_home, cx))
-                    .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx)),
+                    .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_GEMINI, gemini_home, cx)),
             )
             .children(dropdown)
             .into_any_element()
@@ -3020,7 +3132,7 @@ impl Shell {
                     row_idx,
                     open_label,
                     if vi { "Trong ứng dụng" } else { "In-app" },
-                    matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing),
+                    matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini),
                     Icon::new(MaterialIcon::PublicOutlined).size(px(18.)).text_color(rgb(0x4285F4)).into_any_element(),
                     cx.listener(move |shell, _, window, cx| {
                         shell.open_in_browser(open_url.clone(), window, cx);
@@ -3037,7 +3149,7 @@ impl Shell {
                         row_idx,
                         yt_label,
                         "YMusic",
-                        !matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing),
+                        !matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini),
                         Icon::new(MaterialIcon::PlayCircleOutline).size(px(18.)).text_color(theme.primary).into_any_element(),
                         cx.listener(move |shell, _, window, cx| {
                             shell.omnibox_open = false;
@@ -3101,6 +3213,22 @@ impl Shell {
                 bing_b_badge(18., &theme).into_any_element(),
                 cx.listener(move |shell, _, window, cx| {
                     shell.omnibox_submit(q_bing.clone(), OmniboxEngine::Bing, window, cx);
+                }),
+                &theme,
+            ));
+            row_idx += 1;
+
+            let q_gemini = typed.to_owned();
+            let gemini_text: SharedString =
+                if vi { format!("{q_gemini}  —  Hỏi Gemini AI") } else { format!("{q_gemini}  —  Ask Gemini AI") }.into();
+            list = list.child(omnibox_action_row(
+                row_idx,
+                gemini_text,
+                "Gemini",
+                self.omnibox_engine == OmniboxEngine::Gemini && parse_web_url(typed).is_none(),
+                gemini_badge(18., &theme).into_any_element(),
+                cx.listener(move |shell, _, window, cx| {
+                    shell.omnibox_submit(q_gemini.clone(), OmniboxEngine::Gemini, window, cx);
                 }),
                 &theme,
             ));
@@ -3257,6 +3385,9 @@ impl Shell {
             let hint = match self.omnibox_engine {
                 OmniboxEngine::Bing => {
                     if vi { "Nhập từ khóa để tìm trên Bing hoặc dán đường dẫn" } else { "Type to search Bing or paste a URL" }
+                }
+                OmniboxEngine::Gemini => {
+                    if vi { "Nhập câu hỏi cho Gemini AI hoặc dán đường dẫn" } else { "Type a question for Gemini AI or paste a URL" }
                 }
                 _ => {
                     if vi { "Nhập từ khóa để tìm trên Google hoặc dán đường dẫn" } else { "Type to search Google or paste a URL" }
@@ -3557,6 +3688,8 @@ impl Shell {
                     shell.open_in_browser(BING_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::Gmail {
                     shell.open_in_browser(GMAIL_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::Gemini {
+                    shell.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
                 } else {
                     shell.select_section(section, cx);
                 }
@@ -4239,10 +4372,38 @@ fn bing_wordmark() -> Div {
         .child("Bing")
 }
 
+fn gemini_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(linear_gradient(
+            135.,
+            linear_color_stop(rgb(0x4285F4), 0.),
+            linear_color_stop(rgb(0x9B72CB), 1.),
+        ))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::empty().path(crate::assets::GEMINI_ICON).size(px((size * 0.68).round())).text_color(white()))
+}
+
+fn gemini_wordmark() -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(rgb(0x6C8EEF))
+        .child("Gemini")
+}
+
 fn omnibox_engine_badge(engine: OmniboxEngine, theme: &gpui_kit::component::Theme) -> AnyElement {
     match engine {
         OmniboxEngine::Google => google_g_badge(20., theme).into_any_element(),
         OmniboxEngine::Bing => bing_b_badge(20., theme).into_any_element(),
+        OmniboxEngine::Gemini => gemini_badge(20., theme).into_any_element(),
         OmniboxEngine::YouTube => div()
             .size(px(20.))
             .rounded_full()

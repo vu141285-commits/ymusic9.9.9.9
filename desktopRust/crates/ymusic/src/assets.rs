@@ -17,6 +17,11 @@ pub const BING_ICON: &str = "brand/bing.svg";
 
 const BING_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M5.71 2.02L9.5 3.35v12.82l5.74-3.32-2.78-1.3-.99-3.09 8.15 2.86v4.14L9.5 21.3l-3.79-2.12V2.02z"/></svg>"#;
 
+/// Monochrome Gemini four-point sparkle mark, tinted by its text color.
+pub const GEMINI_ICON: &str = "brand/gemini.svg";
+
+const GEMINI_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2C12 7.52 16.48 12 22 12C16.48 12 12 16.48 12 22C12 16.48 7.52 12 2 12C7.52 12 12 7.52 12 2Z"/></svg>"#;
+
 /// The JVM cookie guide's pointer (its `drawCursor` path), with the tip 5 across and 1 down in its 20 box.
 pub const GUIDE_CURSOR_ICON: &str = "guide/cursor.svg";
 
@@ -330,6 +335,9 @@ impl AssetSource for AppAssets {
         }
         if path == BING_ICON {
             return Ok(Some(Cow::Borrowed(BING_SVG)));
+        }
+        if path == GEMINI_ICON {
+            return Ok(Some(Cow::Borrowed(GEMINI_SVG)));
         }
         if path == GUIDE_CURSOR_ICON {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/guide-cursor.svg"))));

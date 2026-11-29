@@ -51,3 +51,13 @@ rm -f target/bundle/YMusic-*-setup.exe && \
 tools/package-windows.sh --setup-only --out "$PWD/target/bundle" && \
 echo "=== THANH CONG LOGO YOUTUBE ==="
 
+
+
+export PATH="/c/msys64/ucrt64/bin:/ucrt64/bin:$PATH"
+export TMP="/c/Users/lenanalebaobao/AppData/Local/Temp"
+export TEMP="$TMP"
+export TMPDIR="$TMP"
+cd "/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic/ymusic9.9.9.9/desktopRust"
+touch crates/ymusic/src/assets.rs crates/ymusic/src/adblock.rs crates/ymusic/src/browser_view.rs crates/ymusic/src/shell.rs
+bash tools/package-windows.sh
+cmd.exe //c start "" "$(cygpath -w target/bundle/YMusic/YMusic.exe)"

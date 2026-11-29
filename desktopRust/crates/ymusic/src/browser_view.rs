@@ -994,6 +994,7 @@ pub struct BrowserHost {
     blocked_count: Arc<AtomicU64>,
     detected_media: Option<DetectedMedia>,
     detected_streams: Vec<DetectedMedia>,
+    pending_gemini_prompt: Option<String>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     sender: futures::channel::mpsc::UnboundedSender<BrowserEvent>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -1023,10 +1024,18 @@ impl BrowserHost {
             blocked_count: Arc::new(AtomicU64::new(0)),
             detected_media: None,
             detected_streams: Vec::new(),
+            pending_gemini_prompt: None,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             sender,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             receiver: Some(receiver),
+        }
+    }
+
+    pub fn set_pending_gemini_prompt(&mut self, prompt: String) {
+        let trimmed = prompt.trim().to_owned();
+        if !trimmed.is_empty() {
+            self.pending_gemini_prompt = Some(trimmed);
         }
     }
 
@@ -1177,6 +1186,7 @@ impl BrowserHost {
                 self.url = url.clone();
                 self.loading = false;
                 self.sync_adblock_in_page();
+                self.try_inject_gemini_prompt(&url);
                 self.probe_media();
                 self.refresh_history();
                 Some(url)
@@ -1217,6 +1227,67 @@ impl BrowserHost {
                 "window.__ymAdBlockSet && window.__ymAdBlockSet({enabled});"
             ));
         }
+    }
+
+    fn try_inject_gemini_prompt(&mut self, url: &str) {
+        let Ok(parsed) = url::Url::parse(url) else {
+            return;
+        };
+        let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+        if host != "gemini.google.com" {
+            return;
+        }
+        let Some(prompt) = self.pending_gemini_prompt.take() else {
+            return;
+        };
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready {
+            let encoded = serde_json::to_string(&prompt).unwrap_or_else(|_| "\"\"".to_owned());
+            let script = format!(
+                r#"(() => {{
+  const text = {encoded};
+  if (!text) return;
+  let tries = 0;
+  const timer = setInterval(() => {{
+    tries++;
+    const editor = document.querySelector('rich-textarea div[contenteditable="true"], div.ql-editor[contenteditable="true"], div[role="textbox"][contenteditable="true"], textarea');
+    if (editor) {{
+      clearInterval(timer);
+      try {{
+        editor.focus();
+        if (editor.tagName === 'TEXTAREA') {{
+          const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set;
+          if (setter) setter.call(editor, text);
+          else editor.value = text;
+          editor.dispatchEvent(new Event('input', {{ bubbles: true }}));
+        }} else {{
+          const sel = window.getSelection();
+          const range = document.createRange();
+          range.selectNodeContents(editor);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          if (!document.execCommand('insertText', false, text)) {{
+            editor.textContent = text;
+            editor.dispatchEvent(new InputEvent('input', {{ bubbles: true, inputType: 'insertText', data: text }}));
+          }}
+        }}
+        setTimeout(() => {{
+          const sendBtn = document.querySelector('button.send-button:not([disabled]), button[aria-label*="Send"]:not([disabled]), button[aria-label*="Gửi"]:not([disabled]), button[data-mat-icon-name="send"]:not([disabled])');
+          if (sendBtn && sendBtn.getAttribute('aria-disabled') !== 'true') {{
+            sendBtn.click();
+          }}
+        }}, 180);
+      }} catch (_) {{}}
+    }} else if (tries >= 24) {{
+      clearInterval(timer);
+    }}
+  }}, 250);
+}})();"#
+            );
+            platform::eval_script(&script);
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let _ = prompt;
     }
 
     pub fn place(&mut self, bounds: Bounds<Pixels>, scale_factor: f32, visible: bool) {
