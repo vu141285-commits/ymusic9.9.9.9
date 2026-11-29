@@ -66,19 +66,41 @@ version=${YMUSIC_VERSION_NAME:-$(sed -n 's/^ymusic\.versionName=//p' "$v4/gradle
 if [[ $stage == 1 ]]; then
     if [[ -n ${FFMPEG_BUILD_DIR:-} ]]; then
         ffmpeg_build=$(cd "$FFMPEG_BUILD_DIR" && pwd)
+    elif [[ -d "$root/../../ffmpeg-build/out/windows-$arch/include" ]]; then
+        ffmpeg_build=$(cd "$root/../../ffmpeg-build" && pwd)
+    elif [[ -d "$root/../../out/windows-$arch/include" ]]; then
+        ffmpeg_build=$(cd "$root/../.." && pwd)
     elif [[ -d "$root/../../ffmpeg-build" ]]; then
         ffmpeg_build=$(cd "$root/../../ffmpeg-build" && pwd)
-    else
+    elif [[ -d "$root/../../ffmpeg ymusic" ]]; then
         ffmpeg_build=$(cd "$root/../../ffmpeg ymusic" && pwd)
+    else
+        ffmpeg_build=$(cd "$root/../.." && pwd)
     fi
     ffmpeg_root=$ffmpeg_build/out/windows-$arch
-    if [[ -f $ffmpeg_root/bin/ffmpeg.exe ]]; then
-        ffmpeg_exe=$ffmpeg_root/bin/ffmpeg.exe
-    elif [[ -f $ffmpeg_root/pack/ffmpeg.exe ]]; then
-        ffmpeg_exe=$ffmpeg_root/pack/ffmpeg.exe
-    else
-        die "no ffmpeg.exe at $ffmpeg_root/bin/ffmpeg.exe or $ffmpeg_root/pack/ffmpeg.exe (set FFMPEG_BUILD_DIR)"
+    ffmpeg_candidates=(
+        "$ffmpeg_root/bin/ffmpeg.exe"
+        "$root/tools/windows/ffmpeg.exe"
+        "/c/Program Files/YMusic/ffmpeg.exe"
+        "$ffmpeg_root/pack/ffmpeg.exe"
+        "/c/msys64/ucrt64/bin/ffmpeg.exe"
+    )
+    ffmpeg_exe=""
+    for cand in "${ffmpeg_candidates[@]}"; do
+        if [[ -f $cand ]] && (( $(wc -c < "$cand") > 1048576 )); then
+            ffmpeg_exe=$cand
+            break
+        fi
+    done
+    if [[ -z $ffmpeg_exe ]]; then
+        for cand in "${ffmpeg_candidates[@]}"; do
+            if [[ -f $cand ]]; then
+                ffmpeg_exe=$cand
+                break
+            fi
+        done
     fi
+    [[ -n $ffmpeg_exe ]] || die "no ffmpeg.exe at $ffmpeg_root/bin/ffmpeg.exe, $root/tools/windows/ffmpeg.exe, or $ffmpeg_root/pack/ffmpeg.exe (set FFMPEG_BUILD_DIR)"
     # By arch, not by what PATH has first: a runner may carry another gcc further down its PATH.
     if [[ $arch == arm64 ]]; then
         compiler=$(command -v clang) || die "no CLANGARM64 clang on PATH (the C sources need GCC/Clang)"
@@ -99,7 +121,15 @@ if [[ $stage == 1 ]]; then
     rm -rf "$app"
     mkdir -p "$app"
     cp "$binary" "$app/$APP_NAME.exe"
-    cp "$ffmpeg_root"/pack/*.dll "$app/"
+    shopt -s nullglob
+    pack_dlls=("$ffmpeg_root"/pack/*.dll)
+    bin_dlls=("$ffmpeg_root"/bin/*.dll)
+    shopt -u nullglob
+    if (( ${#pack_dlls[@]} > 0 )); then
+        cp "${pack_dlls[@]}" "$app/"
+    elif (( ${#bin_dlls[@]} > 0 )); then
+        cp "${bin_dlls[@]}" "$app/"
+    fi
     cp "$ffmpeg_exe" "$app/ffmpeg.exe"
     if [[ -f $target_dir/$profile/WebView2Loader.dll ]]; then
         cp "$target_dir/$profile/WebView2Loader.dll" "$app/"
@@ -111,6 +141,7 @@ if [[ $stage == 1 ]]; then
     # part of Windows (api-ms-win-* / ext-ms-win-* are API sets); transitive toolchain runtimes
     # (e.g. libz-1.dll, libwinpthread-1.dll, libgcc_s_seh-1.dll) come from beside the compiler.
     compiler_bin=$(dirname "$compiler")
+    dll_search_dirs=("$compiler_bin" "$ffmpeg_root/pack" "$ffmpeg_root/bin" "/c/Program Files/YMusic")
     while true; do
         added=0
         missing=""
@@ -120,8 +151,15 @@ if [[ $stage == 1 ]]; then
                 dll=${dll//$'\r'/}
                 [[ -z $dll || $dll == api-ms-win-* || $dll == ext-ms-win-* ]] && continue
                 [[ -f $app/$dll || -f /c/Windows/System32/$dll ]] && continue
-                if [[ -f $compiler_bin/$dll ]]; then
-                    cp "$compiler_bin/$dll" "$app/"
+                found_dll=""
+                for search_dir in "${dll_search_dirs[@]}"; do
+                    if [[ -f $search_dir/$dll ]]; then
+                        found_dll=$search_dir/$dll
+                        break
+                    fi
+                done
+                if [[ -n $found_dll ]]; then
+                    cp "$found_dll" "$app/"
                     added=1
                 else
                     missing="$missing $dll"

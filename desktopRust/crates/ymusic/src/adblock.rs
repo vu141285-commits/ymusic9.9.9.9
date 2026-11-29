@@ -19,6 +19,11 @@ const SAFE_HOSTS: &[&str] = &[
     "googlevideo.com",
     "i.ytimg.com",
     "yt3.ggpht.com",
+    "github.com",
+    "gist.github.com",
+    "raw.githubusercontent.com",
+    "avatars.githubusercontent.com",
+    "github.githubassets.com",
 ];
 
 /// Known global & Vietnamese ad / tracker / popunder domains.

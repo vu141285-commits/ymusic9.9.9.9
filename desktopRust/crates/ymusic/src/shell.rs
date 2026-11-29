@@ -79,6 +79,7 @@ const CHROME_BROWSER_BING: usize = 14;
 const CHROME_BROWSER_YOUTUBE: usize = 15;
 const CHROME_BROWSER_GEMINI: usize = 16;
 const CHROME_BROWSER_AISTUDIO: usize = 17;
+const CHROME_BROWSER_GITHUB: usize = 18;
 
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
@@ -90,6 +91,7 @@ const GOOGLE_HOME_URL: &str = "https://www.google.com";
 const BING_HOME_URL: &str = "https://www.bing.com";
 const GEMINI_HOME_URL: &str = "https://gemini.google.com/app";
 const AI_STUDIO_HOME_URL: &str = "https://aistudio.google.com";
+const GITHUB_HOME_URL: &str = "https://github.com";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
 
 /// The visible page's scroll container: the bars lift while it is scrolled from its top (the JVM
@@ -174,6 +176,7 @@ enum Section {
     Gmail,
     Gemini,
     AiStudio,
+    GitHub,
     Feedback,
 }
 
@@ -181,10 +184,10 @@ impl Section {
     const GROUPS: [&'static [Section]; 3] = [
         &[Section::Discover, Section::YtMusic, Section::Library],
         &[Section::PlayAgain, Section::Downloads, Section::Settings],
-        &[Section::Bing, Section::Gmail, Section::Gemini, Section::AiStudio, Section::Feedback],
+        &[Section::Bing, Section::Gmail, Section::Gemini, Section::AiStudio, Section::GitHub, Section::Feedback],
     ];
 
-    const ALL: [Section; 12] = [
+    const ALL: [Section; 13] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -196,6 +199,7 @@ impl Section {
         Section::Gmail,
         Section::Gemini,
         Section::AiStudio,
+        Section::GitHub,
         Section::Feedback,
     ];
 
@@ -225,6 +229,7 @@ impl Section {
             Section::Gmail => "gmail",
             Section::Gemini => "gemini",
             Section::AiStudio => "aistudio",
+            Section::GitHub => "github",
             Section::Feedback => "feedback",
         }
     }
@@ -239,6 +244,7 @@ impl Section {
             Section::Gmail => "vu141285@gmail.com",
             Section::Gemini => "Gemini AI",
             Section::AiStudio => "AI Studio",
+            Section::GitHub => "GitHub",
             other => t(match other {
                 Section::Discover => Str::SectionDiscover,
                 Section::YtMusic => Str::SectionYtMusic,
@@ -248,7 +254,9 @@ impl Section {
                 Section::Settings => Str::SectionSettings,
                 Section::Donate => Str::SectionDonate,
                 Section::Feedback => Str::SectionFeedback,
-                Section::Bing | Section::Gmail | Section::Gemini | Section::AiStudio => unreachable!(),
+                Section::Bing | Section::Gmail | Section::Gemini | Section::AiStudio | Section::GitHub => {
+                    unreachable!()
+                }
             }),
         }
     }
@@ -266,6 +274,7 @@ impl Section {
             Section::Gmail => Icon::new(MaterialIcon::EmailOutlined),
             Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
             Section::AiStudio => Icon::empty().path(crate::assets::AI_STUDIO_ICON),
+            Section::GitHub => Icon::empty().path(crate::assets::GITHUB_ICON),
             Section::Feedback => auto_mirrored(MaterialIcon::ChatOutlined),
         }
     }
@@ -2365,9 +2374,12 @@ impl Shell {
                 page(self.feedback.get_or_insert_with(|| cx.new(|_| FeedbackView::new())).clone(), window)
             }
             Section::Settings => page(self.settings_view(cx), window),
-            Section::Donate | Section::Gmail | Section::Bing | Section::Gemini | Section::AiStudio => {
-                div().into_any_element()
-            }
+            Section::Donate
+            | Section::Gmail
+            | Section::Bing
+            | Section::Gemini
+            | Section::AiStudio
+            | Section::GitHub => div().into_any_element(),
         }
     }
 
@@ -3033,6 +3045,26 @@ impl Shell {
                     .when(wide, |row| row.child(aistudio_wordmark())),
             );
 
+        let github_home_tip: SharedString =
+            if vi { "Mở GitHub.com trong ứng dụng" } else { "Open GitHub.com in app" }.into();
+        let github_home = Button::new("browser-github-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(5.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(github_home_tip.clone())
+            .accessibility_label(github_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(GITHUB_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(github_badge(16., &theme))
+                    .when(wide, |row| row.child(github_wordmark(&theme))),
+            );
+
         let pill_bg = if focused { theme.background } else { theme.secondary.opacity(0.65) };
         let stored_bounds = self.omnibox_bounds.clone();
         let tracker = canvas(
@@ -3047,7 +3079,7 @@ impl Shell {
             .relative()
             .flex_1()
             .min_w(px(180.))
-            .max_w(px(480.))
+            .max_w(px(440.))
             .h(px(36.))
             .px(px(6.))
             .gap(px(4.))
@@ -3138,7 +3170,8 @@ impl Shell {
                     .child(self.chrome_focus.button(CHROME_BROWSER_GOOGLE, google_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_GEMINI, gemini_home, cx))
-                    .child(self.chrome_focus.button(CHROME_BROWSER_AISTUDIO, aistudio_home, cx)),
+                    .child(self.chrome_focus.button(CHROME_BROWSER_AISTUDIO, aistudio_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_GITHUB, github_home, cx)),
             )
             .children(dropdown)
             .into_any_element()
@@ -3259,6 +3292,24 @@ impl Shell {
                 gemini_badge(18., &theme).into_any_element(),
                 cx.listener(move |shell, _, window, cx| {
                     shell.omnibox_submit(q_gemini.clone(), OmniboxEngine::Gemini, window, cx);
+                }),
+                &theme,
+            ));
+            row_idx += 1;
+
+            let q_github = typed.to_owned();
+            let github_text: SharedString =
+                if vi { format!("{q_github}  —  Tìm trên GitHub") } else { format!("{q_github}  —  Search GitHub") }.into();
+            list = list.child(omnibox_action_row(
+                row_idx,
+                github_text,
+                "GitHub",
+                false,
+                github_badge(18., &theme).into_any_element(),
+                cx.listener(move |shell, _, window, cx| {
+                    let encoded: String = url::form_urlencoded::byte_serialize(q_github.as_bytes()).collect();
+                    shell.omnibox_open = false;
+                    shell.open_in_browser(format!("https://github.com/search?q={encoded}"), window, cx);
                 }),
                 &theme,
             ));
@@ -3722,6 +3773,8 @@ impl Shell {
                     shell.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::AiStudio {
                     shell.open_in_browser(AI_STUDIO_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::GitHub {
+                    shell.open_in_browser(GITHUB_HOME_URL.to_owned(), window, cx);
                 } else {
                     shell.select_section(section, cx);
                 }
@@ -4456,6 +4509,29 @@ fn aistudio_wordmark() -> Div {
         .font_semibold()
         .text_color(rgb(0x3B9EFF))
         .child("AI Studio")
+}
+
+fn github_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(rgb(0x24292F))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::empty().path(crate::assets::GITHUB_ICON).size(px((size * 0.72).round())).text_color(white()))
+}
+
+fn github_wordmark(theme: &gpui_kit::component::Theme) -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(theme.foreground)
+        .child("GitHub")
 }
 
 fn omnibox_engine_badge(engine: OmniboxEngine, theme: &gpui_kit::component::Theme) -> AnyElement {
