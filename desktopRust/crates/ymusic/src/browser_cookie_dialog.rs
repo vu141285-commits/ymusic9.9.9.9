@@ -298,7 +298,7 @@ impl Render for BrowserCookieImportDialog {
                     .outline()
                     .small()
                     .rounded(ButtonRounded::Size(px(8.)))
-                    .icon(Icon::new(MaterialIcon::EditOutlined))
+                    .icon(MaterialIcon::EditOutlined)
                     .label(if vi { "Dán từ Clipboard" } else { "Paste Clipboard" })
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _, window, cx| this.paste_from_clipboard(window, cx))),
@@ -308,7 +308,7 @@ impl Render for BrowserCookieImportDialog {
                     .outline()
                     .small()
                     .rounded(ButtonRounded::Size(px(8.)))
-                    .icon(Icon::new(MaterialIcon::FolderOutlined))
+                    .icon(MaterialIcon::FolderOutlined)
                     .label(if vi { "Chọn file (.txt / .json)" } else { "Choose file (.txt / .json)" })
                     .disabled(self.busy)
                     .on_click(cx.listener(|this, _, window, cx| this.pick_cookie_file(window, cx))),
