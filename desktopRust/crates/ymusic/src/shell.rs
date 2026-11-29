@@ -80,6 +80,9 @@ const CHROME_BROWSER_YOUTUBE: usize = 15;
 const CHROME_BROWSER_GEMINI: usize = 16;
 const CHROME_BROWSER_AISTUDIO: usize = 17;
 const CHROME_BROWSER_GITHUB: usize = 18;
+const CHROME_BROWSER_GROK: usize = 19;
+const CHROME_BROWSER_GITHUB_COPILOT: usize = 20;
+const CHROME_BROWSER_COPILOT: usize = 21;
 
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
@@ -92,6 +95,9 @@ const BING_HOME_URL: &str = "https://www.bing.com";
 const GEMINI_HOME_URL: &str = "https://gemini.google.com/app";
 const AI_STUDIO_HOME_URL: &str = "https://aistudio.google.com";
 const GITHUB_HOME_URL: &str = "https://github.com";
+const GROK_HOME_URL: &str = "https://grok.com/";
+const GITHUB_COPILOT_HOME_URL: &str = "https://github.com/copilot";
+const COPILOT_HOME_URL: &str = "https://copilot.com/";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
 
 /// The visible page's scroll container: the bars lift while it is scrolled from its top (the JVM
@@ -177,6 +183,9 @@ enum Section {
     Gemini,
     AiStudio,
     GitHub,
+    Grok,
+    GitHubCopilot,
+    Copilot,
     YouTube,
     Feedback,
 }
@@ -192,11 +201,14 @@ impl Section {
             Section::Gemini,
             Section::AiStudio,
             Section::GitHub,
+            Section::Grok,
+            Section::GitHubCopilot,
+            Section::Copilot,
             Section::Feedback,
         ],
     ];
 
-    const ALL: [Section; 14] = [
+    const ALL: [Section; 17] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -210,6 +222,9 @@ impl Section {
         Section::Gemini,
         Section::AiStudio,
         Section::GitHub,
+        Section::Grok,
+        Section::GitHubCopilot,
+        Section::Copilot,
         Section::Feedback,
     ];
 
@@ -241,6 +256,9 @@ impl Section {
             Section::Gemini => "gemini",
             Section::AiStudio => "aistudio",
             Section::GitHub => "github",
+            Section::Grok => "grok",
+            Section::GitHubCopilot => "github_copilot",
+            Section::Copilot => "copilot",
             Section::Feedback => "feedback",
         }
     }
@@ -257,6 +275,9 @@ impl Section {
             Section::Gemini => "Gemini AI",
             Section::AiStudio => "AI Studio",
             Section::GitHub => "GitHub",
+            Section::Grok => "Grok",
+            Section::GitHubCopilot => "GitHub Copilot",
+            Section::Copilot => "Copilot",
             other => t(match other {
                 Section::Discover => Str::SectionDiscover,
                 Section::YtMusic => Str::SectionYtMusic,
@@ -271,7 +292,10 @@ impl Section {
                 | Section::Gmail
                 | Section::Gemini
                 | Section::AiStudio
-                | Section::GitHub => {
+                | Section::GitHub
+                | Section::Grok
+                | Section::GitHubCopilot
+                | Section::Copilot => {
                     unreachable!()
                 }
             }),
@@ -293,6 +317,9 @@ impl Section {
             Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
             Section::AiStudio => Icon::empty().path(crate::assets::AI_STUDIO_ICON),
             Section::GitHub => Icon::empty().path(crate::assets::GITHUB_ICON),
+            Section::Grok => Icon::empty().path(crate::assets::GROK_ICON),
+            Section::GitHubCopilot => Icon::empty().path(crate::assets::GITHUB_COPILOT_ICON),
+            Section::Copilot => Icon::empty().path(crate::assets::COPILOT_ICON),
             Section::Feedback => auto_mirrored(MaterialIcon::ChatOutlined),
         }
     }
@@ -2528,7 +2555,10 @@ impl Shell {
             | Section::Bing
             | Section::Gemini
             | Section::AiStudio
-            | Section::GitHub => div().into_any_element(),
+            | Section::GitHub
+            | Section::Grok
+            | Section::GitHubCopilot
+            | Section::Copilot => div().into_any_element(),
         }
     }
 
@@ -3108,6 +3138,7 @@ impl Shell {
                 shell.omnibox_submit(value, active, window, cx);
             }));
 
+        let show_quick_labels = window.viewport_size().width >= px(1580.);
         let youtube_home_tip: SharedString =
             if vi { "Mở YouTube.com trong ứng dụng" } else { "Open YouTube.com in app" }.into();
         let youtube_home = Button::new("browser-youtube-home")
@@ -3125,7 +3156,7 @@ impl Shell {
                     .gap(px(5.))
                     .items_center()
                     .child(youtube_play_badge(20., 14.))
-                    .when(wide, |row| {
+                    .when(show_quick_labels, |row| {
                         row.child(div().text_xs().font_semibold().text_color(theme.foreground).child("YouTube"))
                     }),
             );
@@ -3147,7 +3178,7 @@ impl Shell {
                     .gap(px(4.))
                     .items_center()
                     .child(google_g_badge(16., &theme))
-                    .when(wide, |row| row.child(google_wordmark())),
+                    .when(show_quick_labels, |row| row.child(google_wordmark())),
             );
 
         let bing_home_tip: SharedString =
@@ -3167,7 +3198,7 @@ impl Shell {
                     .gap(px(4.))
                     .items_center()
                     .child(bing_b_badge(16., &theme))
-                    .when(wide, |row| row.child(bing_wordmark())),
+                    .when(show_quick_labels, |row| row.child(bing_wordmark())),
             );
 
         let gemini_home_tip: SharedString =
@@ -3187,7 +3218,7 @@ impl Shell {
                     .gap(px(4.))
                     .items_center()
                     .child(gemini_badge(16., &theme))
-                    .when(wide, |row| row.child(gemini_wordmark())),
+                    .when(show_quick_labels, |row| row.child(gemini_wordmark())),
             );
 
         let aistudio_home_tip: SharedString =
@@ -3207,7 +3238,7 @@ impl Shell {
                     .gap(px(4.))
                     .items_center()
                     .child(aistudio_badge(16., &theme))
-                    .when(wide, |row| row.child(aistudio_wordmark())),
+                    .when(show_quick_labels, |row| row.child(aistudio_wordmark())),
             );
 
         let github_home_tip: SharedString =
@@ -3227,7 +3258,67 @@ impl Shell {
                     .gap(px(4.))
                     .items_center()
                     .child(github_badge(16., &theme))
-                    .when(wide, |row| row.child(github_wordmark(&theme))),
+                    .when(show_quick_labels, |row| row.child(github_wordmark(&theme))),
+            );
+
+        let grok_home_tip: SharedString =
+            if vi { "Mở Grok.com trong ứng dụng" } else { "Open Grok.com in app" }.into();
+        let grok_home = Button::new("browser-grok-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(5.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(grok_home_tip.clone())
+            .accessibility_label(grok_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(GROK_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(grok_badge(16., &theme))
+                    .when(show_quick_labels, |row| row.child(grok_wordmark(&theme))),
+            );
+
+        let github_copilot_home_tip: SharedString =
+            if vi { "Mở GitHub Copilot trong ứng dụng" } else { "Open GitHub Copilot in app" }.into();
+        let github_copilot_home = Button::new("browser-github-copilot-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(5.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(github_copilot_home_tip.clone())
+            .accessibility_label(github_copilot_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(GITHUB_COPILOT_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(github_copilot_badge(16., &theme))
+                    .when(show_quick_labels, |row| row.child(github_copilot_wordmark(&theme))),
+            );
+
+        let copilot_home_tip: SharedString =
+            if vi { "Mở Copilot.com trong ứng dụng" } else { "Open Copilot.com in app" }.into();
+        let copilot_home = Button::new("browser-copilot-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(5.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(copilot_home_tip.clone())
+            .accessibility_label(copilot_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(COPILOT_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(copilot_badge(16., &theme))
+                    .when(show_quick_labels, |row| row.child(copilot_wordmark())),
             );
 
         let pill_bg = if focused { theme.background } else { theme.secondary.opacity(0.65) };
@@ -3243,8 +3334,8 @@ impl Shell {
             .id("browser-omnibox-pill")
             .relative()
             .flex_1()
-            .min_w(px(180.))
-            .max_w(px(440.))
+            .min_w(px(160.))
+            .max_w(px(360.))
             .h(px(36.))
             .px(px(6.))
             .gap(px(4.))
@@ -3336,7 +3427,10 @@ impl Shell {
                     .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_GEMINI, gemini_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_AISTUDIO, aistudio_home, cx))
-                    .child(self.chrome_focus.button(CHROME_BROWSER_GITHUB, github_home, cx)),
+                    .child(self.chrome_focus.button(CHROME_BROWSER_GITHUB, github_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_GROK, grok_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_GITHUB_COPILOT, github_copilot_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_COPILOT, copilot_home, cx)),
             )
             .children(dropdown)
             .into_any_element()
@@ -3942,6 +4036,12 @@ impl Shell {
                     shell.open_in_browser(AI_STUDIO_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::GitHub {
                     shell.open_in_browser(GITHUB_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::Grok {
+                    shell.open_in_browser(GROK_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::GitHubCopilot {
+                    shell.open_in_browser(GITHUB_COPILOT_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::Copilot {
+                    shell.open_in_browser(COPILOT_HOME_URL.to_owned(), window, cx);
                 } else {
                     shell.select_section(section, cx);
                 }
@@ -4699,6 +4799,84 @@ fn github_wordmark(theme: &gpui_kit::component::Theme) -> Div {
         .font_semibold()
         .text_color(theme.foreground)
         .child("GitHub")
+}
+
+fn grok_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(rgb(0x111111))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::empty().path(crate::assets::GROK_ICON).size(px((size * 0.72).round())).text_color(white()))
+}
+
+fn grok_wordmark(theme: &gpui_kit::component::Theme) -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(theme.foreground)
+        .child("Grok")
+}
+
+fn github_copilot_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(rgb(0x6E40C9))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            Icon::empty()
+                .path(crate::assets::GITHUB_COPILOT_ICON)
+                .size(px((size * 0.72).round()))
+                .text_color(white()),
+        )
+}
+
+fn github_copilot_wordmark(theme: &gpui_kit::component::Theme) -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(theme.foreground)
+        .child("GH Copilot")
+}
+
+fn copilot_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(linear_gradient(
+            135.,
+            linear_color_stop(rgb(0x2563EB), 0.),
+            linear_color_stop(rgb(0x10B981), 1.),
+        ))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::empty().path(crate::assets::COPILOT_ICON).size(px((size * 0.72).round())).text_color(white()))
+}
+
+fn copilot_wordmark() -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(rgb(0x38BDF8))
+        .child("Copilot")
 }
 
 fn omnibox_engine_badge(engine: OmniboxEngine, theme: &gpui_kit::component::Theme) -> AnyElement {

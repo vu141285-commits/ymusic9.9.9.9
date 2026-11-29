@@ -32,6 +32,21 @@ pub const GITHUB_ICON: &str = "brand/github.svg";
 
 const GITHUB_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2A10 10 0 0 0 2 12c0 4.42 2.87 8.17 6.84 9.5.5.08.66-.23.66-.5v-1.69c-2.77.6-3.36-1.34-3.36-1.34-.46-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.87 1.52 2.34 1.07 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.92 0-1.11.38-2 1.03-2.71-.1-.25-.45-1.29.1-2.64 0 0 .84-.27 2.75 1.02.79-.22 1.65-.33 2.5-.33.85 0 1.71.11 2.5.33 1.91-1.29 2.75-1.02 2.75-1.02.55 1.35.2 2.39.1 2.64.65.71 1.03 1.6 1.03 2.71 0 3.82-2.34 4.66-4.57 4.91.36.31.69.92.69 1.85V21.5c0 .27.16.59.67.5C19.14 20.16 22 16.42 22 12A10 10 0 0 0 12 2Z"/></svg>"#;
 
+/// Monochrome Grok mark, tinted by its text color.
+pub const GROK_ICON: &str = "brand/grok.svg";
+
+const GROK_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9h-2.5a6.5 6.5 0 1 1-6.5-6.5c1.5 0 2.9.5 4 1.4l-9.2 11.4 1.9 1.5 11.2-13.9-1.9-1.5-1.1 1.4A8.96 8.96 0 0 0 12 3Z"/></svg>"#;
+
+/// Monochrome GitHub Copilot visor mark, tinted by its text color.
+pub const GITHUB_COPILOT_ICON: &str = "brand/github-copilot.svg";
+
+const GITHUB_COPILOT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 4C7.8 4 5.2 6.3 4.6 9.6c-1.5.5-2.6 1.9-2.6 3.6v2.1c0 1.4.9 2.6 2.2 3 1.9 1.1 4.7 1.7 7.8 1.7s5.9-.6 7.8-1.7c1.3-.4 2.2-1.6 2.2-3v-2.1c0-1.7-1.1-3.1-2.6-3.6C18.8 6.3 16.2 4 12 4Zm-3.2 7.2c1.2 0 2.2 1 2.2 2.3s-1 2.3-2.2 2.3-2.2-1-2.2-2.3 1-2.3 2.2-2.3Zm6.4 0c1.2 0 2.2 1 2.2 2.3s-1 2.3-2.2 2.3-2.2-1-2.2-2.3 1-2.3 2.2-2.3Z"/></svg>"#;
+
+/// Monochrome Microsoft Copilot ribbon mark, tinted by its text color.
+pub const COPILOT_ICON: &str = "brand/copilot.svg";
+
+const COPILOT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M7.5 6C4.5 6 2 8.7 2 12s2.5 6 5.5 6c2 0 3.7-1.1 4.5-2.8.8 1.7 2.5 2.8 4.5 2.8 3 0 5.5-2.7 5.5-6s-2.5-6-5.5-6c-2 0-3.7 1.1-4.5 2.8C11.2 7.1 9.5 6 7.5 6Zm0 3c1.4 0 2.5 1.3 2.5 3s-1.1 3-2.5 3S5 13.7 5 12s1.1-3 2.5-3Zm9 0c1.4 0 2.5 1.3 2.5 3s-1.1 3-2.5 3S14 13.7 14 12s1.1-3 2.5-3Z"/></svg>"#;
+
 /// Monochrome YouTube play mark, tinted by its text color.
 pub const YOUTUBE_ICON: &str = "brand/youtube.svg";
 
@@ -364,6 +379,15 @@ impl AssetSource for AppAssets {
         }
         if path == GITHUB_ICON {
             return Ok(Some(Cow::Borrowed(GITHUB_SVG)));
+        }
+        if path == GROK_ICON {
+            return Ok(Some(Cow::Borrowed(GROK_SVG)));
+        }
+        if path == GITHUB_COPILOT_ICON {
+            return Ok(Some(Cow::Borrowed(GITHUB_COPILOT_SVG)));
+        }
+        if path == COPILOT_ICON {
+            return Ok(Some(Cow::Borrowed(COPILOT_SVG)));
         }
         if path == YOUTUBE_ICON {
             return Ok(Some(Cow::Borrowed(YOUTUBE_SVG)));

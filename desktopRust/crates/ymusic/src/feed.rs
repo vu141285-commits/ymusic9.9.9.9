@@ -25,7 +25,7 @@ use crate::local_playlist::LocalPlaylistFromDownloads;
 use crate::offline::{OfflineMarks, offline_mark};
 use crate::playlist_download::{OpenPlaylistDownload, PlaylistDownload};
 use crate::quick_download::saved_preset;
-use crate::settings_view::{HOVER_ALPHA, StackTones};
+use crate::settings_view::StackTones;
 use crate::spinner::{BusyButton, LoadingLine, Spinner};
 use crate::tab_row::tab_row;
 use crate::youtube_thumbnails::thumb_request_sources;
