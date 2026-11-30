@@ -83,6 +83,8 @@ const CHROME_BROWSER_GITHUB: usize = 18;
 const CHROME_BROWSER_GROK: usize = 19;
 const CHROME_BROWSER_GITHUB_COPILOT: usize = 20;
 const CHROME_BROWSER_COPILOT: usize = 21;
+const CHROME_BROWSER_PINTEREST: usize = 22;
+const CHROME_BROWSER_YTMUSIC_WEB: usize = 23;
 
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
@@ -98,6 +100,8 @@ const GITHUB_HOME_URL: &str = "https://github.com";
 const GROK_HOME_URL: &str = "https://grok.com/";
 const GITHUB_COPILOT_HOME_URL: &str = "https://github.com/copilot";
 const COPILOT_HOME_URL: &str = "https://copilot.com/";
+const PINTEREST_HOME_URL: &str = "https://www.pinterest.com/";
+const YTMUSIC_WEB_HOME_URL: &str = "https://music.youtube.com/";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
 
 /// The visible page's scroll container: the bars lift while it is scrolled from its top (the JVM
@@ -186,6 +190,8 @@ enum Section {
     Grok,
     GitHubCopilot,
     Copilot,
+    Pinterest,
+    YtMusicWeb,
     YouTube,
     Feedback,
 }
@@ -196,6 +202,8 @@ impl Section {
         &[Section::PlayAgain, Section::Downloads, Section::Settings],
         &[
             Section::YouTube,
+            Section::YtMusicWeb,
+            Section::Pinterest,
             Section::Bing,
             Section::Gmail,
             Section::Gemini,
@@ -208,7 +216,7 @@ impl Section {
         ],
     ];
 
-    const ALL: [Section; 17] = [
+    const ALL: [Section; 19] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -217,6 +225,8 @@ impl Section {
         Section::Settings,
         Section::Donate,
         Section::YouTube,
+        Section::YtMusicWeb,
+        Section::Pinterest,
         Section::Bing,
         Section::Gmail,
         Section::Gemini,
@@ -251,6 +261,8 @@ impl Section {
             Section::Settings => "settings",
             Section::Donate => "donate",
             Section::YouTube => "youtube",
+            Section::YtMusicWeb => "ytmusic_web",
+            Section::Pinterest => "pinterest",
             Section::Bing => "bing",
             Section::Gmail => "gmail",
             Section::Gemini => "gemini",
@@ -270,6 +282,8 @@ impl Section {
     fn label(self) -> &'static str {
         match self {
             Section::YouTube => "YouTube",
+            Section::YtMusicWeb => "YT Music Web",
+            Section::Pinterest => "Pinterest",
             Section::Bing => "Bing",
             Section::Gmail => "vu141285@gmail.com",
             Section::Gemini => "Gemini AI",
@@ -288,6 +302,8 @@ impl Section {
                 Section::Donate => Str::SectionDonate,
                 Section::Feedback => Str::SectionFeedback,
                 Section::YouTube
+                | Section::YtMusicWeb
+                | Section::Pinterest
                 | Section::Bing
                 | Section::Gmail
                 | Section::Gemini
@@ -312,6 +328,8 @@ impl Section {
             Section::Settings => Icon::new(MaterialIcon::SettingsOutlined),
             Section::Donate => Icon::new(MaterialIcon::FavoriteBorderOutlined),
             Section::YouTube => Icon::empty().path(crate::assets::YOUTUBE_ICON),
+            Section::YtMusicWeb => Icon::empty().path(crate::assets::YTMUSIC_WEB_ICON),
+            Section::Pinterest => Icon::empty().path(crate::assets::PINTEREST_ICON),
             Section::Bing => Icon::empty().path(crate::assets::BING_ICON),
             Section::Gmail => Icon::new(MaterialIcon::EmailOutlined),
             Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
@@ -2558,7 +2576,9 @@ impl Shell {
             | Section::GitHub
             | Section::Grok
             | Section::GitHubCopilot
-            | Section::Copilot => div().into_any_element(),
+            | Section::Copilot
+            | Section::Pinterest
+            | Section::YtMusicWeb => div().into_any_element(),
         }
     }
 
@@ -3321,6 +3341,46 @@ impl Shell {
                     .when(show_quick_labels, |row| row.child(copilot_wordmark())),
             );
 
+        let ytmusic_web_tip: SharedString =
+            if vi { "Má»Ÿ YouTube Music (Web) trong á»©ng dá»¥ng" } else { "Open YouTube Music (Web) in app" }.into();
+        let ytmusic_web_home = Button::new("browser-ytmusic-web-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(5.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(ytmusic_web_tip.clone())
+            .accessibility_label(ytmusic_web_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(YTMUSIC_WEB_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(ytmusic_web_badge(16., &theme))
+                    .when(show_quick_labels, |row| row.child(ytmusic_web_wordmark(&theme))),
+            );
+
+        let pinterest_home_tip: SharedString =
+            if vi { "Má»Ÿ Pinterest.com trong á»©ng dá»¥ng" } else { "Open Pinterest.com in app" }.into();
+        let pinterest_home = Button::new("browser-pinterest-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(5.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(pinterest_home_tip.clone())
+            .accessibility_label(pinterest_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(PINTEREST_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(pinterest_badge(16., &theme))
+                    .when(show_quick_labels, |row| row.child(pinterest_wordmark())),
+            );
+
         let pill_bg = if focused { theme.background } else { theme.secondary.opacity(0.65) };
         let stored_bounds = self.omnibox_bounds.clone();
         let tracker = canvas(
@@ -3423,6 +3483,8 @@ impl Shell {
                     .items_center()
                     .flex_shrink_0()
                     .child(self.chrome_focus.button(CHROME_BROWSER_YOUTUBE, youtube_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_YTMUSIC_WEB, ytmusic_web_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_PINTEREST, pinterest_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_GOOGLE, google_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_GEMINI, gemini_home, cx))
@@ -4042,6 +4104,10 @@ impl Shell {
                     shell.open_in_browser(GITHUB_COPILOT_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::Copilot {
                     shell.open_in_browser(COPILOT_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::Pinterest {
+                    shell.open_in_browser(PINTEREST_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::YtMusicWeb {
+                    shell.open_in_browser(YTMUSIC_WEB_HOME_URL.to_owned(), window, cx);
                 } else {
                     shell.select_section(section, cx);
                 }
@@ -4877,6 +4943,52 @@ fn copilot_wordmark() -> Div {
         .font_semibold()
         .text_color(rgb(0x38BDF8))
         .child("Copilot")
+}
+
+fn ytmusic_web_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(rgb(0xFF0033))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::empty().path(crate::assets::YTMUSIC_WEB_ICON).size(px((size * 0.72).round())).text_color(white()))
+}
+
+fn ytmusic_web_wordmark(theme: &gpui_kit::component::Theme) -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(theme.foreground)
+        .child("YT Music")
+}
+
+fn pinterest_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(rgb(0xE60023))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::empty().path(crate::assets::PINTEREST_ICON).size(px((size * 0.72).round())).text_color(white()))
+}
+
+fn pinterest_wordmark() -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(rgb(0xE60023))
+        .child("Pinterest")
 }
 
 fn omnibox_engine_badge(engine: OmniboxEngine, theme: &gpui_kit::component::Theme) -> AnyElement {

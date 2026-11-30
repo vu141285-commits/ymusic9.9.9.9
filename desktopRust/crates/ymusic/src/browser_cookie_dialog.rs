@@ -52,7 +52,7 @@ impl BrowserCookieImportDialog {
         let default_domain = default_cookie_domain(&current_url);
         let domain_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("youtube.com, google.com, github.com, grok.com, copilot.com...")
+                .placeholder("youtube.com, google.com, github.com, grok.com, copilot.com, pinterest.com...")
                 .default_value(default_domain)
         });
 
