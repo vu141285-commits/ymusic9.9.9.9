@@ -3158,7 +3158,7 @@ impl Shell {
                 shell.omnibox_submit(value, active, window, cx);
             }));
 
-        let show_quick_labels = window.viewport_size().width >= px(1580.);
+        let show_quick_labels = window.viewport_size().width >= px(2000.);
         let youtube_home_tip: SharedString =
             if vi { "Mở YouTube.com trong ứng dụng" } else { "Open YouTube.com in app" }.into();
         let youtube_home = Button::new("browser-youtube-home")
