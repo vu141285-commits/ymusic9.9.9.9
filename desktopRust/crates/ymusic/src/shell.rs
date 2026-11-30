@@ -2901,7 +2901,7 @@ impl Shell {
                         .small()
                         .rounded(ButtonRounded::Size(px(999.)))
                         .icon(Icon::new(MaterialIcon::PlayCircleOutline))
-                        .label(if vi { "Mở trong YMusic" } else { "Open in YMusic" })
+                        .label(if vi { "Mở trong YMusic" } else { "Open in YouTube" })
                         .on_click(cx.listener(move |shell, _, window, cx| {
                             shell.open_link(yt_url.clone(), window, cx);
                         })),
@@ -3126,7 +3126,7 @@ impl Shell {
         } else if vi {
             "Tìm trên YouTube (trong YMusic)"
         } else {
-            "Search on YouTube (in YMusic)"
+            "Search on YouTube"
         }
         .into();
         let alt_btn = Button::new("omnibox-alt")
@@ -3527,12 +3527,12 @@ impl Shell {
 
                 if is_youtube_url(&url) {
                     let yt_label: SharedString =
-                        if vi { format!("Mở trong YMusic: {url}") } else { format!("Open in YMusic: {url}") }.into();
+                        if vi { format!("Mở trong YMusic: {url}") } else { format!("Open in YouTube: {url}") }.into();
                     let yt_url = url.clone();
                     list = list.child(omnibox_action_row(
                         row_idx,
                         yt_label,
-                        "YMusic",
+                        "YouTube",
                         !matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini),
                         Icon::new(MaterialIcon::PlayCircleOutline).size(px(18.)).text_color(theme.primary).into_any_element(),
                         cx.listener(move |shell, _, window, cx| {
@@ -3642,7 +3642,7 @@ impl Shell {
             list = list.child(omnibox_action_row(
                 row_idx,
                 yt_text,
-                "YMusic",
+                "YouTube",
                 self.omnibox_engine == OmniboxEngine::YouTube,
                 Icon::new(MaterialIcon::PlayArrow).size(px(18.)).text_color(theme.primary).into_any_element(),
                 cx.listener(move |shell, _, window, cx| {
