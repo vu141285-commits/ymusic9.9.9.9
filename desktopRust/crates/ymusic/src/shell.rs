@@ -2341,16 +2341,6 @@ impl Shell {
         cx.notify();
     }
 
-    fn toggle_browser_adblock(&mut self, cx: &mut Context<Self>) {
-        let next = !self.browser.adblock_enabled();
-        self.browser.set_adblock_enabled(next);
-        persist_setting(cx, ADBLOCK_KEY, next.to_string());
-        if self.browser_open {
-            self.browser.reload();
-        }
-        cx.notify();
-    }
-
     fn download_from_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let vi = ym_i18n::current_locale().starts_with("vi");
         let current_url = unwrap_google_redirect(self.browser.url());
@@ -3404,73 +3394,19 @@ impl Shell {
                 if can_download { btn.primary() } else { btn.outline() }
             };
 
-            let adblock_on = self.browser.adblock_enabled();
-            let blocked_total = self.browser.blocked_count();
-            let adblock_label: SharedString = if vi {
-                if adblock_on {
-                    if blocked_total > 0 { format!("QC · {blocked_total}") } else { "Chặn QC".to_owned() }
-                } else {
-                    "QC: Tắt".to_owned()
-                }
-            } else if adblock_on {
-                if blocked_total > 0 { format!("AdBlock · {blocked_total}") } else { "AdBlock".to_owned() }
+            let ext_url = if is_youtube_url(&current_url) {
+                current_url.clone()
             } else {
-                "AdBlock Off".to_owned()
-            }
-            .into();
-            let adblock_tip: SharedString = if vi {
-                if adblock_on {
-                    format!("Đang chặn quảng cáo (đã chặn {blocked_total} mục) — Bấm để tắt")
-                } else {
-                    "Đang tắt chặn quảng cáo — Bấm để bật".to_owned()
-                }
-            } else if adblock_on {
-                format!("Ad blocker enabled ({blocked_total} blocked) — Click to disable")
-            } else {
-                "Ad blocker disabled — Click to enable".to_owned()
-            }
-            .into();
-            let adblock_icon_color: Hsla = if adblock_on { rgb(0x22C55E).into() } else { theme.muted_foreground };
-            let adblock_btn = {
-                let btn = Button::new("wv-adblock")
-                    .small()
-                    .rounded(ButtonRounded::Size(px(999.)))
-                    .tooltip(adblock_tip.clone())
-                    .accessibility_label(adblock_tip)
-                    .on_click(cx.listener(|shell, _, _, cx| shell.toggle_browser_adblock(cx)))
-                    .child(
-                        h_flex()
-                            .gap(px(4.))
-                            .items_center()
-                            .child(
-                                Icon::new(if adblock_on {
-                                    MaterialIcon::CheckCircleRounded
-                                } else {
-                                    MaterialIcon::RemoveCircleOutlineOutlined
-                                })
-                                .size(px(14.))
-                                .text_color(adblock_icon_color),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(if adblock_on { theme.foreground } else { theme.muted_foreground })
-                                    .child(adblock_label),
-                            ),
-                    );
-                if adblock_on { btn.outline() } else { btn.ghost() }
+                YOUTUBE_HOME_URL.to_owned()
             };
-
-            let ext_url = current_url.clone();
-            let open_ext_btn = sized_action_icon(
-                "wv-open-external",
-                MaterialIcon::OpenInNewOutlined,
-                if vi { "Mở bằng trình duyệt ngoài" } else { "Open in external browser" },
-                16.,
-                28.,
-            )
-            .on_click(move |_, _, cx| cx.open_url(&ext_url));
+            let open_ext_btn = Button::new("wv-open-adguard")
+                .small()
+                .rounded(ButtonRounded::Size(px(999.)))
+                .outline()
+                .accessibility_label("AdGuard")
+                .icon(Icon::new(MaterialIcon::OpenInNewOutlined))
+                .label("AdGuard")
+                .on_click(move |_, _, cx| cx.open_url(&ext_url));
 
             h_flex()
                 .gap(px(4.))
@@ -3544,7 +3480,6 @@ impl Shell {
                         cx.notify();
                     })),
                 )
-                .child(adblock_btn)
                 .child(open_ext_btn)
         });
 
