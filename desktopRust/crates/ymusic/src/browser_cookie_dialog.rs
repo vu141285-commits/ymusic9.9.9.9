@@ -425,6 +425,9 @@ fn default_cookie_domain(raw_url: &str) -> String {
     if host == "copilot.com" || host.ends_with(".copilot.com") {
         return "copilot.com".to_owned();
     }
+    if host == "pinterest.com" || host.ends_with(".pinterest.com") {
+        return "pinterest.com".to_owned();
+    }
     host.strip_prefix("www.").unwrap_or(&host).to_owned()
 }
 

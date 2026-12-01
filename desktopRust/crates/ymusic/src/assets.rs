@@ -47,10 +47,14 @@ pub const COPILOT_ICON: &str = "brand/copilot.svg";
 
 const COPILOT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M7.5 6C4.5 6 2 8.7 2 12s2.5 6 5.5 6c2 0 3.7-1.1 4.5-2.8.8 1.7 2.5 2.8 4.5 2.8 3 0 5.5-2.7 5.5-6s-2.5-6-5.5-6c-2 0-3.7 1.1-4.5 2.8C11.2 7.1 9.5 6 7.5 6Zm0 3c1.4 0 2.5 1.3 2.5 3s-1.1 3-2.5 3S5 13.7 5 12s1.1-3 2.5-3Zm9 0c1.4 0 2.5 1.3 2.5 3s-1.1 3-2.5 3S14 13.7 14 12s1.1-3 2.5-3Z"/></svg>"#;
 
+/// Monochrome Pinterest P mark, tinted by its text color.
 pub const PINTEREST_ICON: &str = "brand/pinterest.svg";
+
 const PINTEREST_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12c0 4.24 2.65 7.86 6.39 9.29-.09-.79-.17-2 .04-2.86.18-.78 1.18-5.02 1.18-5.02s-.3-.6-.3-1.49c0-1.4.81-2.44 1.82-2.44.86 0 1.27.64 1.27 1.41 0 .86-.55 2.15-.83 3.34-.24 1 .5 1.81 1.48 1.81 1.78 0 3.15-1.88 3.15-4.59 0-2.4-1.72-4.08-4.18-4.08-2.85 0-4.52 2.14-4.52 4.35 0 .86.33 1.78.75 2.28.08.1.09.19.07.29-.08.32-.25 1-.28 1.14-.04.18-.15.22-.34.13-1.25-.58-2.03-2.41-2.03-3.88 0-3.16 2.3-6.06 6.62-6.06 3.48 0 6.18 2.48 6.18 5.79 0 3.46-2.18 6.24-5.21 6.24-1.02 0-1.97-.53-2.3-1.15l-.63 2.39c-.23.87-.84 1.97-1.25 2.64.94.29 1.94.45 2.98.45 5.52 0 10-4.48 10-10S17.52 2 12 2Z"/></svg>"#;
 
+/// Monochrome YouTube Music disc mark, tinted by its text color.
 pub const YTMUSIC_WEB_ICON: &str = "brand/ytmusic-web.svg";
+
 const YTMUSIC_WEB_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm0 15.6A5.6 5.6 0 1 1 17.6 12 5.6 5.6 0 0 1 12 17.6Zm-1.8-8.2v5.2L15 12l-4.8-2.6Z"/></svg>"#;
 
 /// Monochrome YouTube play mark, tinted by its text color.
@@ -62,6 +66,14 @@ const YOUTUBE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="
 pub const COOKIE_ICON: &str = "brand/cookie.svg";
 
 const COOKIE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M21.95 10.99c-1.79-.03-3.7-1.95-2.68-4.22-2.97 1-5.78-1.59-5.19-4.56C7.11.74 2 6.41 2 12c0 5.52 4.48 10 10 10 5.89 0 10.54-5.08 9.95-11.01M8.5 15c-.83 0-1.5-.67-1.5-1.5S7.67 12 8.5 12s1.5.67 1.5 1.5S9.33 15 8.5 15m2-5C9.67 10 9 9.33 9 8.5S9.67 7 10.5 7s1.5.67 1.5 1.5-.67 1.5-1.5 1.5m4.5 6c-.55 0-1-.45-1-1s.45-1 1-1 1 .45 1 1-.45 1-1 1"/></svg>"#;
+
+/// Monochrome Chrome wheel mark, tinted by its text color.
+pub const CHROME_ICON: &str = "brand/chrome.svg";
+
+const CHROME_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2a10 10 0 0 0-8.66 5l4.33 7.5a5 5 0 0 1-.67-2.5 5 5 0 0 1 5-5h9.17A10 10 0 0 0 12 2Zm0 7a3 3 0 1 0 0 6 3 3 0 0 0 0-6Zm4.33 0A5 5 0 0 1 17 12a5 5 0 0 1-.67 2.5L12 22a10 10 0 0 0 9.66-13H16.33ZM7.67 16.5A5 5 0 0 1 7 12c0-.91.25-1.76.67-2.5L3.34 7A10 10 0 0 0 12 22l4.33-7.5A5 5 0 0 1 7.67 16.5Z"/></svg>"#;
+
+/// Full-color Google Chrome wheel mark (48x48 viewBox).
+const CHROME_COLOR_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="22" fill="#FFFFFF"/><path fill="#EA4335" d="M5.542 12.029A22 22 0 0 1 43.596 14H24a10 10 0 0 0-8.66 15L5.542 12.029Z"/><path fill="#FBBC05" d="M43.596 14A22 22 0 0 1 22.862 45.971L32.66 29A10 10 0 0 0 24 14h19.596Z"/><path fill="#34A853" d="M22.862 45.971A22 22 0 0 1 5.542 12.029L15.34 29a10 10 0 0 0 17.32 0L22.862 45.971Z"/><circle cx="24" cy="24" r="10.2" fill="#FFFFFF"/><circle cx="24" cy="24" r="7.8" fill="#4285F4"/></svg>"#;
 
 /// The JVM cookie guide's pointer (its `drawCursor` path), with the tip 5 across and 1 down in its 20 box.
 pub const GUIDE_CURSOR_ICON: &str = "guide/cursor.svg";
@@ -315,11 +327,12 @@ pub const LOGO_SVG: &str = include_str!("../assets/ymusic-logo.svg");
 
 /// One rasterized logo per device-pixel size shown (a window shows one or two).
 static LOGOS: Mutex<Vec<(u32, Arc<RenderImage>)>> = Mutex::new(Vec::new());
+static CHROME_LOGOS: Mutex<Vec<(u32, Arc<RenderImage>)>> = Mutex::new(Vec::new());
 
 /// The app logo, full color, as an image `device_px` square: gpui minifies an image unfiltered, so it
 /// must arrive at the size it is shown. Rasterized here rather than through the asset map.
 pub fn logo(device_px: u32, cx: &App) -> Option<Img> {
-    match logo_image(device_px.max(1)) {
+    match rasterize_svg_cached(LOGO_SVG, &LOGOS, device_px.max(1)) {
         Ok(image) => Some(img(image)),
         Err(error) => {
             let message = "app logo not rasterized";
@@ -332,12 +345,31 @@ pub fn logo(device_px: u32, cx: &App) -> Option<Img> {
     }
 }
 
-fn logo_image(side: u32) -> anyhow::Result<Arc<RenderImage>> {
-    let mut logos = LOGOS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+/// Full-color Chrome badge rasterized at `device_px` square.
+pub fn chrome_logo(device_px: u32, cx: &App) -> Option<Img> {
+    match rasterize_svg_cached(CHROME_COLOR_SVG, &CHROME_LOGOS, device_px.max(1)) {
+        Ok(image) => Some(img(image)),
+        Err(error) => {
+            let message = "chrome logo not rasterized";
+            match cx.try_global::<crate::graph::AppGraph>() {
+                Some(graph) => graph.log.warn(message, Some(error.as_ref())),
+                None => ym_common::log::stderr_line(format_args!("{message}: {error:#}")),
+            }
+            None
+        }
+    }
+}
+
+fn rasterize_svg_cached(
+    svg_src: &str,
+    cache: &Mutex<Vec<(u32, Arc<RenderImage>)>>,
+    side: u32,
+) -> anyhow::Result<Arc<RenderImage>> {
+    let mut logos = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if let Some((_, image)) = logos.iter().find(|(size, _)| *size == side) {
         return Ok(image.clone());
     }
-    let tree = resvg::usvg::Tree::from_str(LOGO_SVG, &resvg::usvg::Options::default())?;
+    let tree = resvg::usvg::Tree::from_str(svg_src, &resvg::usvg::Options::default())?;
     let mut pixmap =
         resvg::tiny_skia::Pixmap::new(side, side).ok_or_else(|| anyhow::anyhow!("no {side} px logo pixmap"))?;
     let scale = side as f32 / tree.size().width();
@@ -406,6 +438,9 @@ impl AssetSource for AppAssets {
         }
         if path == COOKIE_ICON {
             return Ok(Some(Cow::Borrowed(COOKIE_SVG)));
+        }
+        if path == CHROME_ICON {
+            return Ok(Some(Cow::Borrowed(CHROME_SVG)));
         }
         if path == GUIDE_CURSOR_ICON {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/guide-cursor.svg"))));
