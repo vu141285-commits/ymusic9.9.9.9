@@ -121,6 +121,7 @@ mod platform {
     thread_local! {
         static WEBVIEW: RefCell<Option<ActiveWebView>> = const { RefCell::new(None) };
         static PENDING_INIT: RefCell<Option<PendingInit>> = const { RefCell::new(None) };
+        static PENDING_CLEAR_SITE_URL: RefCell<Option<String>> = const { RefCell::new(None) };
         #[cfg(target_os = "windows")]
         static WEBVIEW_HWND: Cell<isize> = const { Cell::new(0) };
     }
@@ -361,6 +362,64 @@ mod platform {
         }
     }
 
+    fn clear_cookies_for_url(wv: &WebView, raw_url: &str) {
+        let Ok(parsed) = url::Url::parse(raw_url.trim()) else {
+            return;
+        };
+        let Some(host) = parsed.host_str() else {
+            return;
+        };
+        let host_lower = host.to_ascii_lowercase();
+        let scheme = parsed.scheme();
+        if scheme != "http" && scheme != "https" {
+            return;
+        }
+        let mut urls = vec![format!("{scheme}://{host_lower}/")];
+        let parts: Vec<&str> = host_lower.split('.').collect();
+        if parts.len() > 2 {
+            let parent = parts[parts.len() - 2..].join(".");
+            urls.push(format!("{scheme}://{parent}/"));
+        }
+        let mut seen = HashSet::<(String, String, String)>::new();
+        for target_url in &urls {
+            let Ok(list) = wv.cookies_for_url(target_url) else {
+                continue;
+            };
+            for cookie in list {
+                let name = cookie.name().to_owned();
+                let domain = cookie
+                    .domain()
+                    .map(|d| d.trim().to_owned())
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or_else(|| host_lower.clone());
+                let path = cookie
+                    .path()
+                    .map(|p| p.trim().to_owned())
+                    .filter(|p| !p.is_empty())
+                    .unwrap_or_else(|| "/".to_owned());
+                if !seen.insert((name.clone(), domain.clone(), path.clone())) {
+                    continue;
+                }
+                let expired = WryCookie::build((name.clone(), String::new()))
+                    .domain(domain)
+                    .path(path)
+                    .secure(
+                        cookie.secure().unwrap_or(false)
+                            || name.starts_with("__Secure-")
+                            || name.starts_with("__Host-"),
+                    )
+                    .http_only(cookie.http_only().unwrap_or(false))
+                    .expires(OffsetDateTime::UNIX_EPOCH)
+                    .build();
+                let _ = wv.set_cookie(&expired);
+            }
+        }
+        let _ = wv.evaluate_script(
+            "try { localStorage.clear(); sessionStorage.clear(); } catch (_) {}",
+        );
+        let _ = wv.reload();
+    }
+
     struct RawParentHandle(RawWindowHandle);
 
     impl HasWindowHandle for RawParentHandle {
@@ -368,6 +427,114 @@ mod platform {
             // SAFETY: callers only pass a handle belonging to the live main window for the synchronous
             // duration of `WebViewBuilder::build_as_child`.
             Ok(unsafe { raw_window_handle::WindowHandle::borrow_raw(self.0) })
+        }
+    }
+
+    fn is_auth_popup_url(raw: &str) -> bool {
+        let Ok(parsed) = url::Url::parse(raw) else {
+            return false;
+        };
+        if parsed.scheme() != "http" && parsed.scheme() != "https" {
+            return false;
+        }
+        let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+        let path_query = format!(
+            "{}{}",
+            parsed.path().to_ascii_lowercase(),
+            parsed
+                .query()
+                .map(|q| format!("?{}", q.to_ascii_lowercase()))
+                .unwrap_or_default()
+        );
+        if host == "accounts.google.com"
+            || host.starts_with("accounts.google.")
+            || host == "accounts.youtube.com"
+            || host == "appleid.apple.com"
+            || host == "login.microsoftonline.com"
+            || host == "login.live.com"
+            || host == "accounts.x.ai"
+            || host.ends_with(".auth0.com")
+            || (host == "github.com"
+                && (path_query.starts_with("/login") || path_query.starts_with("/sessions")))
+        {
+            return true;
+        }
+        path_query.contains("/oauth")
+            || path_query.contains("/gsi/")
+            || path_query.contains("/signin")
+            || path_query.contains("/login")
+    }
+
+    const FEDCM_DISABLE_SCRIPT: &str = r#"(() => {
+  try {
+    for (const key of ['IdentityCredential', 'IdentityProvider', 'IdentityUserInfo']) {
+      if (key in window) {
+        try { delete window[key]; } catch (_) {}
+        if (key in window) {
+          try {
+            Object.defineProperty(window, key, {
+              value: undefined,
+              configurable: true,
+              writable: true
+            });
+          } catch (_) {}
+        }
+      }
+    }
+    if (typeof CredentialsContainer !== 'undefined' && CredentialsContainer.prototype && typeof CredentialsContainer.prototype.get === 'function') {
+      const origProtoGet = CredentialsContainer.prototype.get;
+      CredentialsContainer.prototype.get = function(options) {
+        if (options && typeof options === 'object' && ('identity' in options || options.identity)) {
+          return Promise.reject(new DOMException('IdentityCredential is not supported', 'NotSupportedError'));
+        }
+        return origProtoGet.apply(this, arguments);
+      };
+    }
+    if (navigator.credentials && typeof navigator.credentials.get === 'function') {
+      const origGet = navigator.credentials.get.bind(navigator.credentials);
+      navigator.credentials.get = function(options) {
+        if (options && typeof options === 'object' && ('identity' in options || options.identity)) {
+          return Promise.reject(new DOMException('IdentityCredential is not supported', 'NotSupportedError'));
+        }
+        return origGet(options);
+      };
+    }
+  } catch (_) {}
+})();"#;
+
+    #[cfg(target_os = "windows")]
+    fn disable_fedcm_in_preferences(data_dir: &std::path::Path) {
+        let prefs_path = data_dir.join("EBWebView").join("Default").join("Preferences");
+        if !prefs_path.is_file() {
+            return;
+        }
+        let Ok(raw) = std::fs::read_to_string(&prefs_path) else {
+            return;
+        };
+        let Ok(mut root) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            return;
+        };
+        let Some(root_obj) = root.as_object_mut() else {
+            return;
+        };
+        let profile = root_obj
+            .entry("profile")
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        let Some(profile_obj) = profile.as_object_mut() else {
+            return;
+        };
+        let defaults = profile_obj
+            .entry("default_content_setting_values")
+            .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+        let Some(defaults_obj) = defaults.as_object_mut() else {
+            return;
+        };
+        if defaults_obj.get("federated_identity_api").and_then(|v| v.as_i64()) == Some(2) {
+            return;
+        }
+        defaults_obj.insert("federated_identity_api".to_owned(), serde_json::json!(2));
+        if let Ok(updated) = serde_json::to_string(&root) {
+            let _ = std::fs::write(&prefs_path, updated);
         }
     }
 
@@ -381,6 +548,8 @@ mod platform {
     ) -> Result<(), String> {
         if let Some(dir) = &data_dir {
             let _ = std::fs::create_dir_all(dir);
+            #[cfg(target_os = "windows")]
+            disable_fedcm_in_preferences(dir);
         }
         let mut context = WebContext::new(data_dir);
         let nav_start = sender.clone();
@@ -394,7 +563,8 @@ mod platform {
         let ipc_ev = sender.clone();
         let ipc_blocked = blocked_count;
         let init_script = format!(
-            "{}\n{}",
+            "{}\n{}\n{}",
+            FEDCM_DISABLE_SCRIPT,
             crate::adblock::build_init_script(adblock.load(Ordering::Relaxed)),
             MEDIA_TRACKER_SCRIPT
         );
@@ -470,10 +640,17 @@ mod platform {
                 }
                 allowed
             })
-            .with_new_window_req_handler(move |url, _features| {
+            .with_new_window_req_handler(move |url, features| {
+                if new_adblock.load(Ordering::Relaxed) && crate::adblock::is_ad_url(&url) {
+                    new_blocked.fetch_add(1, Ordering::Relaxed);
+                    let _ = new_win.unbounded_send(BrowserEvent::AdBlocked);
+                    return NewWindowResponse::Deny;
+                }
+                if is_auth_popup_url(&url) || (url == "about:blank" && features.size.is_some()) {
+                    return NewWindowResponse::Allow;
+                }
                 if new_adblock.load(Ordering::Relaxed)
-                    && (crate::adblock::is_ad_url(&url)
-                        || url == "about:blank"
+                    && (url == "about:blank"
                         || (!url.starts_with("http://") && !url.starts_with("https://")))
                 {
                     new_blocked.fetch_add(1, Ordering::Relaxed);
@@ -501,6 +678,14 @@ mod platform {
             .with_document_title_changed_handler(move |title| {
                 let _ = title_ev.unbounded_send(BrowserEvent::TitleChanged(title));
             });
+
+        #[cfg(target_os = "windows")]
+        let builder = {
+            use wry::WebViewBuilderExtWindows;
+            builder.with_additional_browser_args(
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,FedCm,FedCmWithoutWellKnownEnforcement,FedCmAuthz,TrackingProtection3pcd --autoplay-policy=no-user-gesture-required",
+            )
+        };
 
         let parent = RawParentHandle(raw_parent);
         let webview = builder.build_as_child(&parent).map_err(|err| err.to_string())?;
@@ -547,6 +732,8 @@ mod platform {
     const WM_SYNC_COOKIES: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 0x43;
     #[cfg(target_os = "windows")]
     const WM_CLEAR_COOKIES: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 0x44;
+    #[cfg(target_os = "windows")]
+    const WM_CLEAR_SITE_COOKIES: u32 = windows::Win32::UI::WindowsAndMessaging::WM_APP + 0x45;
 
     #[cfg(target_os = "windows")]
     pub(super) fn schedule_init(
@@ -625,6 +812,21 @@ mod platform {
     }
 
     #[cfg(target_os = "windows")]
+    pub(super) fn request_clear_site_cookies(url: String) {
+        use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
+
+        PENDING_CLEAR_SITE_URL.with(|slot| {
+            *slot.borrow_mut() = Some(url);
+        });
+        let raw = WEBVIEW_HWND.with(|slot| slot.get());
+        if raw != 0 {
+            let hwnd = HWND(raw as *mut std::ffi::c_void);
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_CLEAR_SITE_COOKIES, WPARAM(0), LPARAM(0)) };
+        }
+    }
+
+    #[cfg(target_os = "windows")]
     unsafe extern "system" fn browser_subclass(
         hwnd: windows::Win32::Foundation::HWND,
         message: u32,
@@ -680,6 +882,15 @@ mod platform {
             });
             return LRESULT(0);
         }
+        if message == WM_CLEAR_SITE_COOKIES {
+            let _ = std::panic::catch_unwind(|| {
+                let target = PENDING_CLEAR_SITE_URL.with(|slot| slot.borrow_mut().take());
+                if let Some(url) = target {
+                    with_webview(|wv| clear_cookies_for_url(wv, &url));
+                }
+            });
+            return LRESULT(0);
+        }
         if message == WM_NCDESTROY {
             clear_webview();
             // SAFETY: window is destroying on its owning thread; uninstall subclass before teardown.
@@ -719,6 +930,11 @@ mod platform {
     #[cfg(target_os = "macos")]
     pub(super) fn request_clear_cookies() {
         with_webview(clear_auth_cookies);
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn request_clear_site_cookies(url: String) {
+        with_webview(|wv| clear_cookies_for_url(wv, &url));
     }
 
     pub(super) fn set_bounds(origin_x: i32, origin_y: i32, width: u32, height: u32) {
@@ -1369,12 +1585,12 @@ impl BrowserHost {
     }
 
     pub fn set_seed_cookies(&mut self, cookies: Vec<ym_engine::StoredCookie>) {
+        let auth_only: Vec<ym_engine::StoredCookie> = cookies
+            .into_iter()
+            .filter(|c| is_google_or_youtube_cookie_domain(&c.domain))
+            .collect();
         if let Ok(mut slot) = self.seed_cookies.lock() {
-            *slot = cookies.clone();
-        }
-        #[cfg(any(target_os = "windows", target_os = "macos"))]
-        if self.status == BrowserStatus::Ready {
-            platform::apply_seed_cookies(&cookies);
+            *slot = auth_only;
         }
     }
 
@@ -1406,6 +1622,14 @@ impl BrowserHost {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         if self.status == BrowserStatus::Ready {
             platform::request_clear_cookies();
+        }
+    }
+
+    pub fn clear_site_cookies(&mut self) {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready && !self.url.is_empty() {
+            self.loading = true;
+            platform::request_clear_site_cookies(self.url.clone());
         }
     }
 
@@ -1750,6 +1974,15 @@ impl Drop for BrowserHost {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         platform::clear_webview();
     }
+}
+
+fn is_google_or_youtube_cookie_domain(raw: &str) -> bool {
+    let dom = raw.trim().trim_start_matches('.').to_ascii_lowercase();
+    dom == "youtube.com"
+        || dom.ends_with(".youtube.com")
+        || dom == "youtu.be"
+        || dom == "google.com"
+        || dom.ends_with(".google.com")
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]

@@ -5,6 +5,7 @@
 const SAFE_HOSTS: &[&str] = &[
     "accounts.google.com",
     "apis.google.com",
+    "play.google.com",
     "gemini.google.com",
     "aistudio.google.com",
     "generativelanguage.googleapis.com",
@@ -24,6 +25,15 @@ const SAFE_HOSTS: &[&str] = &[
     "raw.githubusercontent.com",
     "avatars.githubusercontent.com",
     "github.githubassets.com",
+    "login.microsoftonline.com",
+    "login.live.com",
+    "appleid.apple.com",
+    "pinterest.com",
+    "www.pinterest.com",
+    "pinimg.com",
+    "grok.com",
+    "copilot.com",
+    "copilot.microsoft.com",
 ];
 
 /// Known global & Vietnamese ad / tracker / popunder domains.
@@ -154,9 +164,17 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
   }
 
   const SAFE_HOSTS = [
-    'accounts.google.com', 'apis.google.com', 'ssl.gstatic.com', 'www.gstatic.com',
+    'accounts.google.com', 'apis.google.com', 'play.google.com',
+    'gemini.google.com', 'aistudio.google.com', 'generativelanguage.googleapis.com',
+    'lh3.googleusercontent.com', 'ogs.google.com',
+    'ssl.gstatic.com', 'www.gstatic.com',
     'fonts.googleapis.com', 'fonts.gstatic.com', 'ajax.googleapis.com',
-    'www.recaptcha.net', 'googlevideo.com', 'i.ytimg.com', 'yt3.ggpht.com'
+    'www.recaptcha.net', 'googlevideo.com', 'i.ytimg.com', 'yt3.ggpht.com',
+    'github.com', 'gist.github.com', 'raw.githubusercontent.com',
+    'avatars.githubusercontent.com', 'github.githubassets.com',
+    'login.microsoftonline.com', 'login.live.com', 'appleid.apple.com',
+    'pinterest.com', 'www.pinterest.com', 'pinimg.com',
+    'grok.com', 'copilot.com', 'copilot.microsoft.com'
   ];
 
   const AD_DOMAINS = [
@@ -239,6 +257,37 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
       if (host === d || host.endsWith('.' + d)) return true;
     }
     return false;
+  }
+
+  function isAuthPopupUrl(raw) {
+    if (!raw || typeof raw !== 'string') return false;
+    try {
+      const u = new URL(raw, window.location.href);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+      const host = u.hostname.toLowerCase();
+      const path = (u.pathname + u.search).toLowerCase();
+      if (
+        host === 'accounts.google.com' ||
+        host.startsWith('accounts.google.') ||
+        host === 'accounts.youtube.com' ||
+        host === 'appleid.apple.com' ||
+        host === 'login.microsoftonline.com' ||
+        host === 'login.live.com' ||
+        host === 'accounts.x.ai' ||
+        host.endsWith('.auth0.com') ||
+        host === 'github.com' && (path.startsWith('/login') || path.startsWith('/sessions'))
+      ) {
+        return true;
+      }
+      return (
+        path.includes('/oauth') ||
+        path.includes('/gsi/') ||
+        path.includes('/signin') ||
+        path.includes('/login')
+      );
+    } catch (_) {
+      return false;
+    }
   }
 
   function isAdUrl(raw) {
@@ -373,10 +422,14 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
   // Intercept popups & ad script/iframe insertions.
   try {
     const origWindowOpen = window.open;
-    window.open = function(url) {
+    window.open = function(url, name, features) {
       if (window.__ymAdBlockEnabled) {
         const target = url ? String(url) : '';
-        if (!target || target === 'about:blank' || isAdUrl(target)) {
+        const isSizedPopup = typeof features === 'string' && /(width|height|left|top|popup)/i.test(features);
+        if (isAuthPopupUrl(target)) {
+          return origWindowOpen.apply(this, arguments);
+        }
+        if (((!target || target === 'about:blank') && !isSizedPopup) || isAdUrl(target)) {
           reportBlocked();
           return null;
         }

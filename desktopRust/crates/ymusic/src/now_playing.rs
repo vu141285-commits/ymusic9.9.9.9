@@ -223,7 +223,7 @@ const CAPTION_ROW: f32 = CAPTION_LINE + 4. + CAPTION_GAP;
 const CAPTION_GAP: f32 = 4.;
 /// A cue joining the window scrolls in over this long, as in the JVM overlay.
 const CAPTION_SCROLL: Duration = Duration::from_millis(280);
-/// Average advance of the 16 px caption font, for estimating where rows wrap.
+/// Average advance of the 24 px caption font, for estimating where rows wrap.
 const CAPTION_CHAR_WIDTH: f32 = 12.5;
 
 /// A cue's height at `width`: its hard rows, each wrapped.
@@ -293,7 +293,7 @@ impl CaptionStrip {
 const CONTROLS_STRIP: f32 = 72.;
 /// Full screen's strip: the time row, the seek bar and its actions row.
 const FULLSCREEN_CONTROLS_STRIP: f32 = CONTROLS_STRIP + HIT;
-/// Two caption rows: 24 line height plus the box's 2 + 2 padding, each.
+/// Two caption rows: line height plus the box's 2 + 2 padding, each.
 const CAPTION_TWO_ROWS: f32 = (CAPTION_LINE + 4.) * 2. + CAPTION_GAP * 2.;
 /// The picture's shape until the stream reports its own.
 const VIDEO_RATIO: f32 = 16. / 9.;
