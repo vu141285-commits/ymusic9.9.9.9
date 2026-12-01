@@ -2943,6 +2943,32 @@ impl Shell {
             cx.notify();
         }));
 
+        let chrome_px = (15. * self.scale_factor).round() as u32;
+        let chrome_logo_img = crate::assets::chrome_logo(chrome_px, cx);
+        let chrome_tip: SharedString = if vi {
+            "Trình duyệt Chrome — Mở tab mới (Ctrl+T)"
+        } else {
+            "Chrome Browser — New tab (Ctrl+T)"
+        }
+        .into();
+        let chrome_badge_btn = Button::new("browser-chrome-badge")
+            .outline()
+            .h(px(26.))
+            .px(px(8.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(chrome_tip.clone())
+            .accessibility_label(chrome_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_new_browser_tab(window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(5.))
+                    .items_center()
+                    .children(chrome_logo_img.map(|img| img.size(px(15.)).flex_shrink_0()))
+                    .child(div().text_xs().font_semibold().text_color(theme.foreground).child("Chrome")),
+            );
+
         let yt_tab_active = !self.browser_open;
         let yt_app_tab = h_flex()
             .id("browser-tab-yt-app")
@@ -3086,6 +3112,7 @@ impl Shell {
             .border_b_1()
             .border_color(theme.border.opacity(0.6))
             .child(sidebar_btn)
+            .child(chrome_badge_btn)
             .child(tabs_row)
             .when(self.browser_open, |strip| {
                 strip.child(
@@ -5254,7 +5281,11 @@ fn tab_display_title(tab: &BrowserTab) -> String {
     {
         return host.strip_prefix("www.").unwrap_or(host).to_owned();
     }
-    "New Tab".to_owned()
+    if ym_i18n::current_locale().starts_with("vi") {
+        "Chrome · Tab mới".to_owned()
+    } else {
+        "Chrome · New Tab".to_owned()
+    }
 }
 
 fn site_icon_for_url(url: &str, theme: &gpui_kit::component::Theme) -> AnyElement {
@@ -5286,6 +5317,12 @@ fn site_icon_for_url(url: &str, theme: &gpui_kit::component::Theme) -> AnyElemen
         grok_badge(15., theme).into_any_element()
     } else if host.contains("copilot.com") {
         copilot_badge(15., theme).into_any_element()
+    } else if host.is_empty() {
+        Icon::empty()
+            .path(crate::assets::CHROME_ICON)
+            .size(px(14.))
+            .text_color(rgb(0x4285F4))
+            .into_any_element()
     } else {
         Icon::new(MaterialIcon::PublicOutlined)
             .size(px(14.))

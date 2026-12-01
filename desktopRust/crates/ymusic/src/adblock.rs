@@ -1,8 +1,15 @@
 //! Built-in ad & tracker blocker for the embedded browser (navigation filter, popup guard,
 //! network request interception, cosmetic CSS hiding, and YouTube web ad stripping/skipping).
 
-/// Hosts that must never be blocked (Google auth, reCAPTCHA, fonts, YouTube media/thumbs).
+/// Hosts that must never be blocked (Google auth, reCAPTCHA, fonts, YouTube core/media).
 const SAFE_HOSTS: &[&str] = &[
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+    "youtu.be",
+    "google.com",
+    "www.google.com",
     "accounts.google.com",
     "apis.google.com",
     "play.google.com",
@@ -36,14 +43,13 @@ const SAFE_HOSTS: &[&str] = &[
     "copilot.microsoft.com",
 ];
 
-/// Known global & Vietnamese ad / tracker / popunder domains.
+/// Known global & Vietnamese ad / tracker / popunder domains (applied outside YouTube to avoid ToS walls).
 const AD_DOMAINS: &[&str] = &[
     "doubleclick.net",
     "googlesyndication.com",
     "googleadservices.com",
     "adservice.google.com",
     "2mdn.net",
-    "ads.youtube.com",
     "amazon-adsystem.com",
     "taboola.com",
     "outbrain.com",
@@ -104,10 +110,6 @@ const AD_DOMAINS: &[&str] = &[
 ];
 
 const AD_PATH_MARKERS: &[&str] = &[
-    "/pagead/",
-    "/api/stats/ads",
-    "/ptracking",
-    "/get_midroll_info",
     "/ads/ga-audiences",
     "/adservice/",
     "/doubleclick/",
@@ -163,7 +165,11 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     window.__ymAdBlockEnabled = true;
   }
 
+  const isYtHost = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(window.location.hostname || '');
+
   const SAFE_HOSTS = [
+    'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be',
+    'google.com', 'www.google.com',
     'accounts.google.com', 'apis.google.com', 'play.google.com',
     'gemini.google.com', 'aistudio.google.com', 'generativelanguage.googleapis.com',
     'lh3.googleusercontent.com', 'ogs.google.com',
@@ -179,7 +185,7 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
 
   const AD_DOMAINS = [
     'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com',
-    '2mdn.net', 'ads.youtube.com', 'amazon-adsystem.com', 'taboola.com', 'outbrain.com',
+    '2mdn.net', 'amazon-adsystem.com', 'taboola.com', 'outbrain.com',
     'mgid.com', 'criteo.com', 'criteo.net', 'pubmatic.com', 'rubiconproject.com',
     'openx.net', 'adnxs.com', 'casalemedia.com', 'adsafeprotected.com', 'moatads.com',
     'scorecardresearch.com', 'quantserve.com', 'popads.net', 'popcash.net',
@@ -195,7 +201,6 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
   ];
 
   const AD_PATHS = [
-    '/pagead/', '/api/stats/ads', '/ptracking', '/get_midroll_info',
     '/ads/ga-audiences', '/adservice/', '/doubleclick/'
   ];
 
@@ -204,22 +209,6 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     [id^="google_ads_iframe"],
     [id^="div-gpt-ad"],
     .adsbygoogle,
-    #masthead-ad,
-    #player-ads,
-    ytd-ad-slot-renderer,
-    ytd-banner-promo-renderer-background,
-    ytd-in-feed-ad-layout-renderer,
-    ytd-display-ad-renderer,
-    ytd-promoted-sparkles-web-renderer,
-    ytd-promoted-video-renderer,
-    ytd-player-legacy-desktop-watch-ads-renderer,
-    ytd-merch-shelf-renderer,
-    ytm-promoted-sparkles-web-renderer,
-    ytm-companion-ad-renderer,
-    .ytp-ad-module,
-    .ytp-ad-overlay-container,
-    .ytp-ad-text-overlay,
-    .ytp-ad-image-overlay,
     [id^="taboola-"],
     .trc_rbox_outer,
     .OUTBRAIN,
@@ -242,7 +231,7 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
   let lastReportAt = 0;
   function reportBlocked() {
     const now = Date.now();
-    if (now - lastReportAt < 60) return;
+    if (now - lastReportAt < 250) return;
     lastReportAt = now;
     try {
       if (window.ipc && typeof window.ipc.postMessage === 'function') {
@@ -308,6 +297,7 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
 
   let styleEl = null;
   function syncStyle() {
+    if (isYtHost) return;
     if (!document.documentElement) return;
     if (!styleEl) {
       styleEl = document.createElement('style');
@@ -323,103 +313,115 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     syncStyle();
   };
 
-  if (document.head || document.documentElement) {
-    syncStyle();
-  } else {
-    document.addEventListener('DOMContentLoaded', syncStyle, { once: true });
-  }
+  if (!isYtHost) {
+    if (document.head || document.documentElement) {
+      syncStyle();
+    } else {
+      document.addEventListener('DOMContentLoaded', syncStyle, { once: true });
+    }
 
-  // Strip YouTube player ad payloads before playback begins.
-  const isYtHost = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(window.location.hostname || '');
-  function stripYtAds(obj) {
-    if (!obj || typeof obj !== 'object') return false;
-    let stripped = false;
-    if ('adPlacements' in obj) { delete obj.adPlacements; stripped = true; }
-    if ('playerAds' in obj) { delete obj.playerAds; stripped = true; }
-    if ('adSlots' in obj) { delete obj.adSlots; stripped = true; }
-    if ('adBreakHeartbeatParams' in obj) { delete obj.adBreakHeartbeatParams; stripped = true; }
-    if (stripped) reportBlocked();
-    return stripped;
-  }
-
-  if (isYtHost) {
+    // Intercept fetch requests to ad networks & tracking endpoints on non-YouTube pages.
     try {
-      const origParse = JSON.parse;
-      JSON.parse = function(text, reviver) {
-        const result = origParse.call(this, text, reviver);
-        if (
-          window.__ymAdBlockEnabled &&
-          typeof text === 'string' &&
-          (text.includes('adPlacements') || text.includes('playerAds') || text.includes('adSlots'))
-        ) {
-          stripYtAds(result);
+      const origFetch = window.fetch;
+      if (typeof origFetch === 'function') {
+        window.fetch = function(input, init) {
+          if (window.__ymAdBlockEnabled) {
+            const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            if (isAdUrl(url)) {
+              reportBlocked();
+              return Promise.resolve(new Response('{}', {
+                status: 200,
+                headers: { 'Content-Type': 'application/json' }
+              }));
+            }
+          }
+          return origFetch.call(this, input, init);
+        };
+      }
+    } catch (_) {}
+
+    // Intercept XMLHttpRequest calls to ad domains on non-YouTube pages.
+    try {
+      const origOpen = XMLHttpRequest.prototype.open;
+      const origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__ymAdBlocked = window.__ymAdBlockEnabled && isAdUrl(String(url || ''));
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function() {
+        if (this.__ymAdBlocked) {
+          reportBlocked();
+          try {
+            Object.defineProperty(this, 'readyState', { value: 4, configurable: true });
+            Object.defineProperty(this, 'status', { value: 200, configurable: true });
+            Object.defineProperty(this, 'responseText', { value: '{}', configurable: true });
+            Object.defineProperty(this, 'response', { value: '{}', configurable: true });
+          } catch (_) {}
+          setTimeout(() => {
+            try {
+              this.dispatchEvent(new Event('readystatechange'));
+              this.dispatchEvent(new Event('load'));
+              this.dispatchEvent(new Event('loadend'));
+            } catch (_) {}
+          }, 0);
+          return;
         }
-        return result;
+        return origSend.apply(this, arguments);
       };
     } catch (_) {}
 
-    try {
-      const origResJson = Response.prototype.json;
-      Response.prototype.json = function() {
-        return origResJson.call(this).then((data) => {
-          if (window.__ymAdBlockEnabled) stripYtAds(data);
-          return data;
-        });
-      };
-    } catch (_) {}
-  }
+    for (const Ctor of [window.HTMLScriptElement, window.HTMLIFrameElement]) {
+      try {
+        if (!Ctor) continue;
+        const desc = Object.getOwnPropertyDescriptor(Ctor.prototype, 'src');
+        if (desc && desc.set) {
+          Object.defineProperty(Ctor.prototype, 'src', {
+            configurable: true,
+            enumerable: true,
+            get: desc.get,
+            set(val) {
+              if (window.__ymAdBlockEnabled && isAdUrl(String(val || ''))) {
+                reportBlocked();
+                return;
+              }
+              desc.set.call(this, val);
+            }
+          });
+        }
+      } catch (_) {}
+    }
 
-  // Intercept fetch requests to ad networks & tracking endpoints.
-  try {
-    const origFetch = window.fetch;
-    if (typeof origFetch === 'function') {
-      window.fetch = function(input, init) {
-        if (window.__ymAdBlockEnabled) {
-          const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
-          if (isAdUrl(url)) {
+    const observer = new MutationObserver((mutations) => {
+      if (!window.__ymAdBlockEnabled) return;
+      syncStyle();
+      for (let i = 0; i < mutations.length; i++) {
+        const added = mutations[i].addedNodes;
+        for (let j = 0; j < added.length; j++) {
+          const node = added[j];
+          if (!node || node.nodeType !== 1) continue;
+          const tag = node.tagName;
+          if ((tag === 'SCRIPT' || tag === 'IFRAME') && node.src && isAdUrl(node.src)) {
+            node.removeAttribute('src');
+            node.remove();
             reportBlocked();
-            return Promise.resolve(new Response('{}', {
-              status: 200,
-              headers: { 'Content-Type': 'application/json' }
-            }));
           }
         }
-        return origFetch.call(this, input, init);
-      };
-    }
-  } catch (_) {}
-
-  // Intercept XMLHttpRequest calls to ad domains.
-  try {
-    const origOpen = XMLHttpRequest.prototype.open;
-    const origSend = XMLHttpRequest.prototype.send;
-    XMLHttpRequest.prototype.open = function(method, url) {
-      this.__ymAdBlocked = window.__ymAdBlockEnabled && isAdUrl(String(url || ''));
-      return origOpen.apply(this, arguments);
-    };
-    XMLHttpRequest.prototype.send = function() {
-      if (this.__ymAdBlocked) {
-        reportBlocked();
-        try {
-          Object.defineProperty(this, 'readyState', { value: 4, configurable: true });
-          Object.defineProperty(this, 'status', { value: 200, configurable: true });
-          Object.defineProperty(this, 'responseText', { value: '{}', configurable: true });
-          Object.defineProperty(this, 'response', { value: '{}', configurable: true });
-        } catch (_) {}
-        setTimeout(() => {
-          try {
-            this.dispatchEvent(new Event('readystatechange'));
-            this.dispatchEvent(new Event('load'));
-            this.dispatchEvent(new Event('loadend'));
-          } catch (_) {}
-        }, 0);
-        return;
       }
-      return origSend.apply(this, arguments);
-    };
-  } catch (_) {}
+    });
 
-  // Intercept popups & ad script/iframe insertions.
+    if (document.documentElement) {
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    } else {
+      document.addEventListener('DOMContentLoaded', () => {
+        syncStyle();
+        if (document.documentElement) {
+          observer.observe(document.documentElement, { childList: true, subtree: true });
+        }
+      }, { once: true });
+    }
+  }
+
+  // Intercept popups on all pages while always allowing OAuth / login popups.
   try {
     const origWindowOpen = window.open;
     window.open = function(url, name, features) {
@@ -429,7 +431,7 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
         if (isAuthPopupUrl(target)) {
           return origWindowOpen.apply(this, arguments);
         }
-        if (((!target || target === 'about:blank') && !isSizedPopup) || isAdUrl(target)) {
+        if (((!target || target === 'about:blank') && !isSizedPopup) || (!isYtHost && isAdUrl(target))) {
           reportBlocked();
           return null;
         }
@@ -438,29 +440,10 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     };
   } catch (_) {}
 
-  for (const Ctor of [window.HTMLScriptElement, window.HTMLIFrameElement]) {
-    try {
-      if (!Ctor) continue;
-      const desc = Object.getOwnPropertyDescriptor(Ctor.prototype, 'src');
-      if (desc && desc.set) {
-        Object.defineProperty(Ctor.prototype, 'src', {
-          configurable: true,
-          enumerable: true,
-          get: desc.get,
-          set(val) {
-            if (window.__ymAdBlockEnabled && isAdUrl(String(val || ''))) {
-              reportBlocked();
-              return;
-            }
-            desc.set.call(this, val);
-          }
-        });
-      }
-    } catch (_) {}
-  }
-
-  // Watch DOM for dynamically injected ad scripts/iframes + active YouTube video ads.
+  // AdGuard-stealth YouTube playback ad skipper: never blocks bait/telemetry network calls or hides bait DOM.
   let savedMuteState = null;
+  let savedRate = null;
+  let countedCurrentAd = false;
   function tickYouTubeAds() {
     if (!window.__ymAdBlockEnabled || !isYtHost) return;
     const player = document.querySelector('#movie_player');
@@ -469,52 +452,34 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     const showing = player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting');
     if (showing && video) {
       if (savedMuteState === null) savedMuteState = video.muted;
-      video.muted = true;
-      if (Number.isFinite(video.duration) && video.duration > 0) {
-        video.currentTime = video.duration;
+      if (savedRate === null) {
+        savedRate = video.playbackRate > 0 && video.playbackRate < 4 ? video.playbackRate : 1;
       }
+      video.muted = true;
+      try { video.playbackRate = 16; } catch (_) {}
       const skipBtn = document.querySelector(
-        '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button.ytp-ad-skip-button-modern'
+        '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button.ytp-ad-skip-button-modern, .ytp-ad-overlay-close-button'
       );
       if (skipBtn) skipBtn.click();
-      reportBlocked();
-    } else if (!showing && video && savedMuteState !== null) {
-      video.muted = savedMuteState;
-      savedMuteState = null;
-    }
-  }
-
-  const observer = new MutationObserver((mutations) => {
-    if (!window.__ymAdBlockEnabled) return;
-    syncStyle();
-    for (let i = 0; i < mutations.length; i++) {
-      const added = mutations[i].addedNodes;
-      for (let j = 0; j < added.length; j++) {
-        const node = added[j];
-        if (!node || node.nodeType !== 1) continue;
-        const tag = node.tagName;
-        if ((tag === 'SCRIPT' || tag === 'IFRAME') && node.src && isAdUrl(node.src)) {
-          node.removeAttribute('src');
-          node.remove();
-          reportBlocked();
-        }
+      if (!countedCurrentAd) {
+        countedCurrentAd = true;
+        reportBlocked();
+      }
+    } else if (!showing) {
+      countedCurrentAd = false;
+      if (video && savedMuteState !== null) {
+        video.muted = savedMuteState;
+        savedMuteState = null;
+      }
+      if (video && savedRate !== null) {
+        try { video.playbackRate = savedRate; } catch (_) {}
+        savedRate = null;
       }
     }
-  });
-
-  if (document.documentElement) {
-    observer.observe(document.documentElement, { childList: true, subtree: true });
-  } else {
-    document.addEventListener('DOMContentLoaded', () => {
-      syncStyle();
-      if (document.documentElement) {
-        observer.observe(document.documentElement, { childList: true, subtree: true });
-      }
-    }, { once: true });
   }
 
   if (isYtHost) {
-    setInterval(tickYouTubeAds, 350);
+    setInterval(tickYouTubeAds, 250);
   }
 })();
 "#;
