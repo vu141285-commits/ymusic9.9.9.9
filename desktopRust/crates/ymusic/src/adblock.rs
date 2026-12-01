@@ -1,7 +1,8 @@
 //! Built-in ad & tracker blocker for the embedded browser (navigation filter, popup guard,
-//! network request interception, cosmetic CSS hiding, and YouTube web ad stripping/skipping).
+//! network request interception, AdGuard-style cosmetic CSS hiding, URL tracking cleanup,
+//! and stealth YouTube ad skipping).
 
-/// Hosts that must never be blocked (Google auth, reCAPTCHA, fonts, YouTube core/media).
+/// Hosts that must never be blocked (Google auth, reCAPTCHA, fonts, YouTube core/media, AdGuard).
 const SAFE_HOSTS: &[&str] = &[
     "youtube.com",
     "www.youtube.com",
@@ -41,9 +42,13 @@ const SAFE_HOSTS: &[&str] = &[
     "grok.com",
     "copilot.com",
     "copilot.microsoft.com",
+    "adguard.com",
+    "www.adguard.com",
+    "agrd.io",
 ];
 
-/// Known global & Vietnamese ad / tracker / popunder domains (applied outside YouTube to avoid ToS walls).
+/// Known global & Vietnamese ad / tracker / analytics / popunder domains
+/// (applied outside YouTube to avoid ToS walls).
 const AD_DOMAINS: &[&str] = &[
     "doubleclick.net",
     "googlesyndication.com",
@@ -97,6 +102,24 @@ const AD_DOMAINS: &[&str] = &[
     "advertising.com",
     "yandexadexchange.net",
     "mc.yandex.ru",
+    "yieldmo.com",
+    "connatix.com",
+    "gumgum.com",
+    "triplelift.com",
+    "33across.com",
+    "smaato.com",
+    "smaato.net",
+    "inmobi.com",
+    "vungle.com",
+    "chartbeat.com",
+    "hotjar.com",
+    "clarity.ms",
+    "mixpanel.com",
+    "amplitude.com",
+    "segment.com",
+    "branch.io",
+    "appsflyer.com",
+    "adjust.com",
     "admicro.vn",
     "eclick.vn",
     "ants.vn",
@@ -113,6 +136,12 @@ const AD_PATH_MARKERS: &[&str] = &[
     "/ads/ga-audiences",
     "/adservice/",
     "/doubleclick/",
+    "/pagead/",
+    "/gampad/",
+    "/pcs/activeview",
+    "/ptracking",
+    "/ad_status",
+    "/get_midroll_info",
 ];
 
 pub fn is_ad_url(raw: &str) -> bool {
@@ -165,7 +194,7 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     window.__ymAdBlockEnabled = true;
   }
 
-  const isYtHost = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(window.location.hostname || '');
+  const isYtHost = /(^|\.)youtube\.com$\vert{}(^\vert{}\.)youtu\.be$/i.test(window.location.hostname || '');
 
   const SAFE_HOSTS = [
     'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be',
@@ -180,7 +209,8 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     'avatars.githubusercontent.com', 'github.githubassets.com',
     'login.microsoftonline.com', 'login.live.com', 'appleid.apple.com',
     'pinterest.com', 'www.pinterest.com', 'pinimg.com',
-    'grok.com', 'copilot.com', 'copilot.microsoft.com'
+    'grok.com', 'copilot.com', 'copilot.microsoft.com',
+    'adguard.com', 'www.adguard.com', 'agrd.io'
   ];
 
   const AD_DOMAINS = [
@@ -196,13 +226,24 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     'indexww.com', 'lijit.com', 'mediavine.com', 'adthrive.com', 'ezoic.net',
     'monumetric.com', 'carbonads.net', 'buysellads.com', 'zedo.com', 'adroll.com',
     'advertising.com', 'yandexadexchange.net', 'mc.yandex.ru',
+    'yieldmo.com', 'connatix.com', 'gumgum.com', 'triplelift.com', '33across.com',
+    'smaato.com', 'smaato.net', 'inmobi.com', 'vungle.com',
+    'chartbeat.com', 'hotjar.com', 'clarity.ms', 'mixpanel.com', 'amplitude.com',
+    'segment.com', 'branch.io', 'appsflyer.com', 'adjust.com',
     'admicro.vn', 'eclick.vn', 'ants.vn', 'ambient-platform.com', 'polyad.net',
     'adnetwork.vn', 'blueserving.com', 'novanet.vn', 'ureport.vn', 'adx.kul.vn'
   ];
 
   const AD_PATHS = [
-    '/ads/ga-audiences', '/adservice/', '/doubleclick/'
+    '/ads/ga-audiences', '/adservice/', '/doubleclick/',
+    '/pagead/', '/gampad/', '/pcs/activeview', '/ptracking', '/ad_status', '/get_midroll_info'
   ];
+
+  const TRACKING_PARAMS = new Set([
+    'fbclid', 'gclid', 'gclsrc', 'dclid', 'wbraid', 'gbraid',
+    'msclkid', 'yclid', 'twclid', 'igshid', 'mc_cid', 'mc_eid',
+    '_hsenc', '_hsmi', 'mkt_tok', 'vero_id', 'ref_src', 'ref_url'
+  ]);
 
   const CSS_RULES = `
     ins.adsbygoogle,
@@ -217,9 +258,18 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     [id^="admzone"],
     .adm-ads,
     .eclick-ads,
+    .adfox,
+    .ad-banner,
+    .ad_banner,
+    .ads-box,
+    .ads_box,
     [data-ad-slot],
+    [data-ad-client],
+    [data-google-query-id],
     [aria-label="Advertisement"],
-    [aria-label="Qu\u1ea3ng c\u00e1o"] {
+    [aria-label="Qu\u1ea3ng c\u00e1o"],
+    [aria-label="T\u00e0i tr\u1ee3"],
+    [aria-label="Sponsored"] {
       display: none !important;
       visibility: hidden !important;
       height: 0 !important;
@@ -248,6 +298,26 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     return false;
   }
 
+  function stripTrackingParams(raw) {
+    if (!raw || typeof raw !== 'string') return raw;
+    try {
+      const u = new URL(raw, window.location.href);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return raw;
+      if (hostMatches(u.hostname.toLowerCase(), SAFE_HOSTS)) return raw;
+      let changed = false;
+      for (const key of Array.from(u.searchParams.keys())) {
+        const lower = key.toLowerCase();
+        if (lower.startsWith('utm_') || TRACKING_PARAMS.has(lower)) {
+          u.searchParams.delete(key);
+          changed = true;
+        }
+      }
+      return changed ? u.toString() : raw;
+    } catch (_) {
+      return raw;
+    }
+  }
+
   function isAuthPopupUrl(raw) {
     if (!raw || typeof raw !== 'string') return false;
     try {
@@ -264,7 +334,7 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
         host === 'login.live.com' ||
         host === 'accounts.x.ai' ||
         host.endsWith('.auth0.com') ||
-        host === 'github.com' && (path.startsWith('/login') || path.startsWith('/sessions'))
+        (host === 'github.com' && (path.startsWith('/login') || path.startsWith('/sessions')))
       ) {
         return true;
       }
@@ -421,20 +491,21 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     }
   }
 
-  // Intercept popups on all pages while always allowing OAuth / login popups.
+  // Intercept popups on all pages while always allowing OAuth / login popups and cleaning tracking params.
   try {
     const origWindowOpen = window.open;
     window.open = function(url, name, features) {
       if (window.__ymAdBlockEnabled) {
-        const target = url ? String(url) : '';
+        const target = url ? stripTrackingParams(String(url)) : '';
         const isSizedPopup = typeof features === 'string' && /(width|height|left|top|popup)/i.test(features);
         if (isAuthPopupUrl(target)) {
-          return origWindowOpen.apply(this, arguments);
+          return origWindowOpen.call(this, target, name, features);
         }
         if (((!target || target === 'about:blank') && !isSizedPopup) || (!isYtHost && isAdUrl(target))) {
           reportBlocked();
           return null;
         }
+        return origWindowOpen.call(this, target, name, features);
       }
       return origWindowOpen.apply(this, arguments);
     };
@@ -452,34 +523,4 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     const showing = player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting');
     if (showing && video) {
       if (savedMuteState === null) savedMuteState = video.muted;
-      if (savedRate === null) {
-        savedRate = video.playbackRate > 0 && video.playbackRate < 4 ? video.playbackRate : 1;
-      }
-      video.muted = true;
-      try { video.playbackRate = 16; } catch (_) {}
-      const skipBtn = document.querySelector(
-        '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button.ytp-ad-skip-button-modern, .ytp-ad-overlay-close-button'
-      );
-      if (skipBtn) skipBtn.click();
-      if (!countedCurrentAd) {
-        countedCurrentAd = true;
-        reportBlocked();
-      }
-    } else if (!showing) {
-      countedCurrentAd = false;
-      if (video && savedMuteState !== null) {
-        video.muted = savedMuteState;
-        savedMuteState = null;
-      }
-      if (video && savedRate !== null) {
-        try { video.playbackRate = savedRate; } catch (_) {}
-        savedRate = null;
-      }
-    }
-  }
-
-  if (isYtHost) {
-    setInterval(tickYouTubeAds, 250);
-  }
-})();
-"#;
+      if (savedRate
