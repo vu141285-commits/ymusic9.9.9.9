@@ -19,7 +19,7 @@ Feature set lives in `scripts/common.sh`. Video software (dav1d, libvpx) and har
 | --- | --- |
 | `macos-x86_64`, `macos-arm64` | native, on a host of that architecture (no cross-compile) |
 | `linux-x86_64`, `linux-arm64` | native |
-| `windows-x86_64` | native, MSYS2 MINGW64 |
+| `windows-x86_64` | native, MSYS2 MINGW64 or UCRT64; use the same environment for FFmpeg and YMusic |
 | `windows-arm64` | native, MSYS2 CLANGARM64 |
 | `android-{arm64-v8a,armeabi-v7a,x86,x86_64}` | NDK r27+, API 21, 16 KB page aligned |
 | `ios-arm64`, `ios-simulator-arm64` | Xcode clang, static libav for MSE (`scripts/build-ios.sh`) |

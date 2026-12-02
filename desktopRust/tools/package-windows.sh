@@ -105,7 +105,10 @@ if [[ $stage == 1 ]]; then
         done
     fi
     [[ -n $ffmpeg_exe ]] || die "no ffmpeg.exe at $ffmpeg_root/bin/ffmpeg.exe, $root/tools/windows/ffmpeg.exe, or $ffmpeg_root/pack/ffmpeg.exe (set FFMPEG_BUILD_DIR)"
-    # By arch, not by what PATH has first: a runner may carry another gcc further down its PATH.
+    msystem_bin=""
+    if [[ -n ${MSYSTEM_PREFIX:-} && -d $MSYSTEM_PREFIX/bin ]]; then
+        msystem_bin=$(cd "$MSYSTEM_PREFIX/bin" && pwd)
+    fi
     if [[ $arch == arm64 ]]; then
         compiler=$(command -v clang) || die "no CLANGARM64 clang on PATH (the C sources need GCC/Clang)"
         objdump=$(command -v llvm-objdump) || die "no llvm-objdump on PATH"
@@ -179,6 +182,16 @@ if [[ $stage == 1 ]]; then
     done
     missing=$(printf '%s\n' $missing | sort -u | tr '\n' ' ')
     [[ -z ${missing// /} ]] || die "imports neither shipped nor in System32: $missing"
+    if [[ -f $app/libsrt.dll && -f $app/libstdc++-6.dll ]] &&
+        "$objdump" -p "$app/libsrt.dll" | grep -F '_ZNSi5seekgESt4fposI9_MbstatetE' >/dev/null; then
+        if ! "$objdump" -p "$app/libstdc++-6.dll" | grep -F '_ZNSi5seekgESt4fposI9_MbstatetE' >/dev/null; then
+            ucrt_stdlib="$msystem_bin/libstdc++-6.dll"
+            [[ -f $ucrt_stdlib ]] || die "libsrt.dll requires the UCRT64 libstdc++ runtime; package from a UCRT64 shell"
+            "$objdump" -p "$ucrt_stdlib" | grep -F '_ZNSi5seekgESt4fposI9_MbstatetE' >/dev/null \
+                || die "the active MSYS2 runtime does not match libsrt.dll; build and package in the same MSYS2 environment"
+            cp "$ucrt_stdlib" "$app/libstdc++-6.dll"
+        fi
+    fi
     echo "package-windows: $app"
 fi
 
