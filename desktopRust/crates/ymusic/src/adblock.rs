@@ -553,4 +553,4 @@ const ADBLOCK_SCRIPT: &str = r##"(() => {
     setInterval(tickYouTubeAds, 250);
   }
 })();
-"#;
+"##;
