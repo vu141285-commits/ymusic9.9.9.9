@@ -111,6 +111,11 @@ if [[ $stage == 1 ]]; then
     fi
 
     if [[ $build == 1 ]]; then
+        [[ -f $v4/gradlew ]] || die "no Gradle wrapper at $v4/gradlew (set YMUSIC_V4_DIR)"
+        echo "package-windows: building engine-js bundles"
+        (cd "$v4" && ./gradlew :engine-js:closureJs :engine-js:closurePlayerJs)
+        [[ -f $v4/engine-js/build/dist/engine.js ]] || die "Gradle did not produce engine-js/build/dist/engine.js"
+        [[ -f $v4/engine-js/build/dist/player.js ]] || die "Gradle did not produce engine-js/build/dist/player.js"
         cargo_profile=()
         [[ $profile == release ]] && cargo_profile=(--release --features production)
         (cd "$root" && YMUSIC_V4_DIR="$v4" FFMPEG_BUILD_DIR="$ffmpeg_build" cargo build ${cargo_profile[@]+"${cargo_profile[@]}"} -p ymusic)

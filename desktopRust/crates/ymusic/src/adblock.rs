@@ -194,7 +194,7 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     window.__ymAdBlockEnabled = true;
   }
 
-  const isYtHost = /(^|\.)youtube\.com$\vert{}(^\vert{}\.)youtu\.be$/i.test(window.location.hostname || '');
+  const isYtHost = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(window.location.hostname || '');
 
   const SAFE_HOSTS = [
     'youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be',
@@ -523,4 +523,34 @@ const ADBLOCK_SCRIPT: &str = r#"(() => {
     const showing = player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting');
     if (showing && video) {
       if (savedMuteState === null) savedMuteState = video.muted;
-      if (savedRate
+      if (savedRate === null) {
+        savedRate = video.playbackRate > 0 && video.playbackRate < 4 ? video.playbackRate : 1;
+      }
+      video.muted = true;
+      try { video.playbackRate = 16; } catch (_) {}
+      const skipBtn = document.querySelector(
+        '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, button.ytp-ad-skip-button-modern, .ytp-ad-overlay-close-button'
+      );
+      if (skipBtn) skipBtn.click();
+      if (!countedCurrentAd) {
+        countedCurrentAd = true;
+        reportBlocked();
+      }
+    } else if (!showing) {
+      countedCurrentAd = false;
+      if (video && savedMuteState !== null) {
+        video.muted = savedMuteState;
+        savedMuteState = null;
+      }
+      if (video && savedRate !== null) {
+        try { video.playbackRate = savedRate; } catch (_) {}
+        savedRate = null;
+      }
+    }
+  }
+
+  if (isYtHost) {
+    setInterval(tickYouTubeAds, 250);
+  }
+})();
+"#;
