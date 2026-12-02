@@ -186,7 +186,7 @@ pub fn build_init_script(enabled: bool) -> String {
     )
 }
 
-const ADBLOCK_SCRIPT: &str = r#"(() => {
+const ADBLOCK_SCRIPT: &str = r##"(() => {
   if (window.__ymAdBlockInstalled) return;
   window.__ymAdBlockInstalled = true;
 
