@@ -47,11 +47,6 @@ pub const COPILOT_ICON: &str = "brand/copilot.svg";
 
 const COPILOT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M7.5 6C4.5 6 2 8.7 2 12s2.5 6 5.5 6c2 0 3.7-1.1 4.5-2.8.8 1.7 2.5 2.8 4.5 2.8 3 0 5.5-2.7 5.5-6s-2.5-6-5.5-6c-2 0-3.7 1.1-4.5 2.8C11.2 7.1 9.5 6 7.5 6Zm0 3c1.4 0 2.5 1.3 2.5 3s-1.1 3-2.5 3S5 13.7 5 12s1.1-3 2.5-3Zm9 0c1.4 0 2.5 1.3 2.5 3s-1.1 3-2.5 3S14 13.7 14 12s1.1-3 2.5-3Z"/></svg>"#;
 
-/// Monochrome Pinterest P mark, tinted by its text color.
-pub const PINTEREST_ICON: &str = "brand/pinterest.svg";
-
-const PINTEREST_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12c0 4.24 2.65 7.86 6.39 9.29-.09-.79-.17-2 .04-2.86.18-.78 1.18-5.02 1.18-5.02s-.3-.6-.3-1.49c0-1.4.81-2.44 1.82-2.44.86 0 1.27.64 1.27 1.41 0 .86-.55 2.15-.83 3.34-.24 1 .5 1.81 1.48 1.81 1.78 0 3.15-1.88 3.15-4.59 0-2.4-1.72-4.08-4.18-4.08-2.85 0-4.52 2.14-4.52 4.35 0 .86.33 1.78.75 2.28.08.1.09.19.07.29-.08.32-.25 1-.28 1.14-.04.18-.15.22-.34.13-1.25-.58-2.03-2.41-2.03-3.88 0-3.16 2.3-6.06 6.62-6.06 3.48 0 6.18 2.48 6.18 5.79 0 3.46-2.18 6.24-5.21 6.24-1.02 0-1.97-.53-2.3-1.15l-.63 2.39c-.23.87-.84 1.97-1.25 2.64.94.29 1.94.45 2.98.45 5.52 0 10-4.48 10-10S17.52 2 12 2Z"/></svg>"#;
-
 /// Monochrome YouTube Music disc mark, tinted by its text color.
 pub const YTMUSIC_WEB_ICON: &str = "brand/ytmusic-web.svg";
 
@@ -426,9 +421,6 @@ impl AssetSource for AppAssets {
         }
         if path == COPILOT_ICON {
             return Ok(Some(Cow::Borrowed(COPILOT_SVG)));
-        }
-        if path == PINTEREST_ICON {
-            return Ok(Some(Cow::Borrowed(PINTEREST_SVG)));
         }
         if path == YTMUSIC_WEB_ICON {
             return Ok(Some(Cow::Borrowed(YTMUSIC_WEB_SVG)));

@@ -39,9 +39,6 @@ const SAFE_HOSTS: &[&str] = &[
     "login.microsoftonline.com",
     "login.live.com",
     "appleid.apple.com",
-    "pinterest.com",
-    "www.pinterest.com",
-    "pinimg.com",
     "grok.com",
     "copilot.com",
     "copilot.microsoft.com",
@@ -73,7 +70,6 @@ $c=R $c @("  const isYtHost","  const SAFE_HOSTS") @("  const AD_DOMAINS") (@'
     'github.com', 'gist.github.com', 'raw.githubusercontent.com',
     'avatars.githubusercontent.com', 'github.githubassets.com',
     'login.microsoftonline.com', 'login.live.com', 'appleid.apple.com',
-    'pinterest.com', 'www.pinterest.com', 'pinimg.com',
     'grok.com', 'copilot.com', 'copilot.microsoft.com'
   ];
 

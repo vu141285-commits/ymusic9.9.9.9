@@ -83,7 +83,6 @@ const CHROME_BROWSER_GITHUB: usize = 18;
 const CHROME_BROWSER_GROK: usize = 19;
 const CHROME_BROWSER_GITHUB_COPILOT: usize = 20;
 const CHROME_BROWSER_COPILOT: usize = 21;
-const CHROME_BROWSER_PINTEREST: usize = 22;
 const CHROME_BROWSER_YTMUSIC_WEB: usize = 23;
 const CHROME_BROWSER_FORWARD: usize = 24;
 
@@ -109,7 +108,6 @@ const GITHUB_HOME_URL: &str = "https://github.com";
 const GROK_HOME_URL: &str = "https://grok.com/";
 const GITHUB_COPILOT_HOME_URL: &str = "https://github.com/copilot";
 const COPILOT_HOME_URL: &str = "https://copilot.com/";
-const PINTEREST_HOME_URL: &str = "https://www.pinterest.com/";
 const YTMUSIC_WEB_HOME_URL: &str = "https://music.youtube.com/";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
 
@@ -199,7 +197,6 @@ enum Section {
     Grok,
     GitHubCopilot,
     Copilot,
-    Pinterest,
     YtMusicWeb,
     YouTube,
     Feedback,
@@ -212,7 +209,6 @@ impl Section {
         &[
             Section::YouTube,
             Section::YtMusicWeb,
-            Section::Pinterest,
             Section::Bing,
             Section::Gmail,
             Section::Gemini,
@@ -225,7 +221,7 @@ impl Section {
         ],
     ];
 
-    const ALL: [Section; 19] = [
+    const ALL: [Section; 18] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -235,7 +231,6 @@ impl Section {
         Section::Donate,
         Section::YouTube,
         Section::YtMusicWeb,
-        Section::Pinterest,
         Section::Bing,
         Section::Gmail,
         Section::Gemini,
@@ -271,7 +266,6 @@ impl Section {
             Section::Donate => "donate",
             Section::YouTube => "youtube",
             Section::YtMusicWeb => "ytmusic_web",
-            Section::Pinterest => "pinterest",
             Section::Bing => "bing",
             Section::Gmail => "gmail",
             Section::Gemini => "gemini",
@@ -292,7 +286,6 @@ impl Section {
         match self {
             Section::YouTube => "YouTube",
             Section::YtMusicWeb => "YT Music Web",
-            Section::Pinterest => "Pinterest",
             Section::Bing => "Bing",
             Section::Gmail => "vu141285@gmail.com",
             Section::Gemini => "Gemini AI",
@@ -312,7 +305,6 @@ impl Section {
                 Section::Feedback => Str::SectionFeedback,
                 Section::YouTube
                 | Section::YtMusicWeb
-                | Section::Pinterest
                 | Section::Bing
                 | Section::Gmail
                 | Section::Gemini
@@ -338,7 +330,6 @@ impl Section {
             Section::Donate => Icon::new(MaterialIcon::FavoriteBorderOutlined),
             Section::YouTube => Icon::empty().path(crate::assets::YOUTUBE_ICON),
             Section::YtMusicWeb => Icon::empty().path(crate::assets::YTMUSIC_WEB_ICON),
-            Section::Pinterest => Icon::empty().path(crate::assets::PINTEREST_ICON),
             Section::Bing => Icon::empty().path(crate::assets::BING_ICON),
             Section::Gmail => Icon::new(MaterialIcon::EmailOutlined),
             Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
@@ -2698,7 +2689,6 @@ impl Shell {
             | Section::Grok
             | Section::GitHubCopilot
             | Section::Copilot
-            | Section::Pinterest
             | Section::YtMusicWeb => div().into_any_element(),
         }
     }
@@ -3569,15 +3559,6 @@ impl Shell {
             "YT Music",
             cx,
         );
-        let pinterest_home = self.bookmark_chip(
-            CHROME_BROWSER_PINTEREST,
-            "browser-pinterest-home",
-            PINTEREST_HOME_URL,
-            if vi { "Mở Pinterest.com" } else { "Open Pinterest.com" },
-            pinterest_badge(15., &theme),
-            "Pinterest",
-            cx,
-        );
         let google_home = self.bookmark_chip(
             CHROME_BROWSER_GOOGLE,
             "browser-google-home",
@@ -3665,7 +3646,6 @@ impl Shell {
             .border_color(theme.border.opacity(0.6))
             .child(youtube_home)
             .child(ytmusic_web_home)
-            .child(pinterest_home)
             .child(google_home)
             .child(bing_home)
             .child(gemini_home)
@@ -4283,8 +4263,6 @@ impl Shell {
                     shell.open_in_browser(GITHUB_COPILOT_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::Copilot {
                     shell.open_in_browser(COPILOT_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::Pinterest {
-                    shell.open_in_browser(PINTEREST_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::YtMusicWeb {
                     shell.open_in_browser(YTMUSIC_WEB_HOME_URL.to_owned(), window, cx);
                 } else {
@@ -5183,29 +5161,6 @@ fn ytmusic_web_wordmark(theme: &gpui_kit::component::Theme) -> Div {
         .child("YT Music")
 }
 
-fn pinterest_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(rgb(0xE60023))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::empty().path(crate::assets::PINTEREST_ICON).size(px((size * 0.72).round())).text_color(white()))
-}
-
-fn pinterest_wordmark() -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(rgb(0xE60023))
-        .child("Pinterest")
-}
-
 fn tab_display_title(tab: &BrowserTab) -> String {
     let trimmed = tab.title.trim();
     if !trimmed.is_empty() {
@@ -5232,8 +5187,6 @@ fn site_icon_for_url(url: &str, theme: &gpui_kit::component::Theme) -> AnyElemen
         ytmusic_web_badge(15., theme).into_any_element()
     } else if host == "youtube.com" || host.ends_with(".youtube.com") || host == "youtu.be" {
         youtube_play_badge(16., 11.).into_any_element()
-    } else if host.contains("pinterest.") {
-        pinterest_badge(15., theme).into_any_element()
     } else if host == "gemini.google.com" {
         gemini_badge(15., theme).into_any_element()
     } else if host == "aistudio.google.com" {

@@ -36,9 +36,6 @@ const SAFE_HOSTS: &[&str] = &[
     "login.microsoftonline.com",
     "login.live.com",
     "appleid.apple.com",
-    "pinterest.com",
-    "www.pinterest.com",
-    "pinimg.com",
     "grok.com",
     "copilot.com",
     "copilot.microsoft.com",
@@ -208,7 +205,6 @@ const ADBLOCK_SCRIPT: &str = r##"(() => {
     'github.com', 'gist.github.com', 'raw.githubusercontent.com',
     'avatars.githubusercontent.com', 'github.githubassets.com',
     'login.microsoftonline.com', 'login.live.com', 'appleid.apple.com',
-    'pinterest.com', 'www.pinterest.com', 'pinimg.com',
     'grok.com', 'copilot.com', 'copilot.microsoft.com',
     'adguard.com', 'www.adguard.com', 'agrd.io'
   ];

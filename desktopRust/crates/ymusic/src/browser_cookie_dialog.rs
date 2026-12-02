@@ -52,7 +52,7 @@ impl BrowserCookieImportDialog {
         let default_domain = default_cookie_domain(&current_url);
         let domain_input = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder("youtube.com, google.com, github.com, grok.com, copilot.com, pinterest.com...")
+                .placeholder("youtube.com, google.com, github.com, grok.com, copilot.com...")
                 .default_value(default_domain)
         });
 
@@ -424,9 +424,6 @@ fn default_cookie_domain(raw_url: &str) -> String {
     }
     if host == "copilot.com" || host.ends_with(".copilot.com") {
         return "copilot.com".to_owned();
-    }
-    if host == "pinterest.com" || host.ends_with(".pinterest.com") {
-        return "pinterest.com".to_owned();
     }
     host.strip_prefix("www.").unwrap_or(&host).to_owned()
 }

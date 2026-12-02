@@ -683,7 +683,7 @@ mod platform {
         let builder = {
             use wry::WebViewBuilderExtWindows;
             builder.with_additional_browser_args(
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,FedCm,FedCmWithoutWellKnownEnforcement,FedCmAuthz,TrackingProtection3pcd --autoplay-policy=no-user-gesture-required",
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,FedCm,FedCmWithoutWellKnownEnforcement,FedCmAuthz,TrackingProtection3pcd --autoplay-policy=no-user-gesture-required --dns-over-https-mode=secure --dns-over-https-templates=https://dns.google/dns-query{?dns}",
             )
         };
 
