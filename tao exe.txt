@@ -1,32 +1,10 @@
-Tao bo cai Windows (.exe)
+set -e
+export PATH="/c/msys64/mingw64/bin:/c/msys64/ucrt64/bin:$PATH"
 
-Can co:
-- Git Bash va Rust toolchain ma desktopRust yeu cau.
-- MSYS2 MinGW gcc va objdump (x64), hoac clang va llvm-objdump (ARM64).
-- Thu muc ffmpeg-build co out/windows-x86_64 (hoac out/windows-arm64) voi header, thu vien va ffmpeg.exe.
-- Inno Setup 6 de bien app thanh bo cai.
+cd "/c/Users/lenanalebaobao/AppData/Local/Temp/ymusic-installer-build/ffmpeg-build"
+scripts/build-desktop.sh
 
-Mo Git Bash, chuyen den thu muc desktopRust cua repository, roi chay:
-
-    bash tools/package-windows.sh --setup
-
-Neu chay bang Git Bash va MSYS2 da duoc cai o C:\msys64, them compiler vao PATH truoc:
-
-    export PATH="/c/msys64/ucrt64/bin:/c/msys64/mingw64/bin:$PATH"
-    bash tools/package-windows.sh --setup
-
-Neu ffmpeg-build khong nam o vi tri mac dinh ../../ffmpeg-build, dat duong dan truoc khi build:
-
-    export FFMPEG_BUILD_DIR="/c/duong-dan/toi/ffmpeg-build"
-    bash tools/package-windows.sh --setup
-
-Bo cai x64 duoc tao tai:
-
-    target/bundle/YMusic-<version>-windows-x64-setup.exe
-
-De dong goi app da duoc build va stage san trong target/bundle/YMusic:
-
-    bash tools/package-windows.sh --setup-only
-
-Script nay tu build app, stage ffmpeg va cac DLL can thiet, sau do goi Inno Setup. Khong can patch
-source truoc khi build. Neu thieu dependency, script se dung va bao ten dependency can bo sung.
+cd "/c/Users/lenanalebaobao/AppData/Local/Temp/ymusic-installer-build/ymusic-v4/desktopRust"
+export FFMPEG_BUILD_DIR="/c/Users/lenanalebaobao/AppData/Local/Temp/ymusic-installer-build/ffmpeg-build"
+export YMUSIC_V4_DIR="/c/Users/lenanalebaobao/AppData/Local/Temp/ymusic-installer-build/ymusic-v4"
+bash tools/package-windows.sh --setup
