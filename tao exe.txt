@@ -1,10 +1,43 @@
-set -e
-export PATH="/c/msys64/mingw64/bin:/c/msys64/ucrt64/bin:$PATH"
+cd "/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic/ymusic9.9.9.9/desktopRust" && \
+powershell.exe -NoProfile -Command '
+$utf8 = New-Object System.Text.UTF8Encoding($false);
+$p = "tools/package-windows.sh";
+$c = ([System.IO.File]::ReadAllText($p, $utf8)) -replace "`r`n", "`n";
+$patch = @"
+# Dong bo runtime DLL UCRT64 cho libsrt.dll
+for dll in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll libsrt.dll; do
+  if [ -f "/c/msys64/ucrt64/bin/`$dll" ] && [ -n "`$FFMPEG_BUILD_DIR" ] && [ -d "`$FFMPEG_BUILD_DIR/bin" ]; then
+    cp -f "/c/msys64/ucrt64/bin/`$dll" "`$FFMPEG_BUILD_DIR/bin/"
+  fi
+done
+"@;
+if (-not $c.Contains("Dong bo runtime DLL UCRT64")) {
+  $c = $c -replace "(set -e[^\n]*\n)", "`$1`n$patch`n";
+  [System.IO.File]::WriteAllText($p, $c, $utf8);
+  Write-Host "Da cap nhat tools/package-windows.sh";
+}
+'
 
-cd "/c/Users/lenanalebaobao/AppData/Local/Temp/ymusic-installer-build/ffmpeg-build"
+
+
+
+
+
+
+
+
+
+
+
+
+export PATH="/c/msys64/ucrt64/bin:/c/msys64/mingw64/bin:$PATH"
+export YMUSIC_V4_DIR="/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg ymusic/ymusic9.9.9.9"
+unset FFMPEG_BUILD_DIR
+cd "$YMUSIC_V4_DIR/ffmpeg-build"
 scripts/build-desktop.sh
 
-cd "/c/Users/lenanalebaobao/AppData/Local/Temp/ymusic-installer-build/ymusic-v4/desktopRust"
-export FFMPEG_BUILD_DIR="/c/Users/lenanalebaobao/AppData/Local/Temp/ymusic-installer-build/ffmpeg-build"
-export YMUSIC_V4_DIR="/c/Users/lenanalebaobao/AppData/Local/Temp/ymusic-installer-build/ymusic-v4"
+
+cd "$YMUSIC_V4_DIR/desktopRust"
 bash tools/package-windows.sh --setup
+
+

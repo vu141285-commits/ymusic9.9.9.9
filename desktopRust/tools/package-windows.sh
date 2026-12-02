@@ -20,7 +20,7 @@ set -euo pipefail
 
 # Dong bo runtime DLL UCRT64 cho libsrt.dll
 for dll in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll libsrt.dll; do
-  if [ -f "/c/msys64/ucrt64/bin/$dll" ] && [ -n "$FFMPEG_BUILD_DIR" ] && [ -d "$FFMPEG_BUILD_DIR/bin" ]; then
+  if [ -f "/c/msys64/ucrt64/bin/$dll" ] && [ -n "${FFMPEG_BUILD_DIR:-}" ] && [ -d "${FFMPEG_BUILD_DIR:-}/bin" ]; then
     cp -f "/c/msys64/ucrt64/bin/$dll" "$FFMPEG_BUILD_DIR/bin/"
   fi
 done
