@@ -10,7 +10,7 @@
 #   --setup-only  no build or staging: compile the installer from an app folder already at <out>/YMusic
 #   --arch        the app folder's architecture (default: rustc's host)
 # env:   YMUSIC_V4_DIR      YMusicV4 checkout (default: the one this workspace sits in): icon, version line
-#        FFMPEG_BUILD_DIR   ffmpeg-build checkout (default: beside the YMusicV4 checkout), its out/windows-<arch>
+#        FFMPEG_BUILD_DIR   ffmpeg-build checkout (default: beside or inside the YMusicV4 checkout)
 #        ISCC               Inno Setup's compiler (default: the newest installed Inno Setup)
 #        YMUSIC_VERSION_NAME, YMUSIC_VERSION_CODE  as for the build (crates/ymusic/build.rs)
 #        CARGO_TARGET_DIR   default <workspace>/target
@@ -68,8 +68,12 @@ if [[ $stage == 1 ]]; then
         ffmpeg_build=$(cd "$FFMPEG_BUILD_DIR" && pwd)
     elif [[ -d "$root/../../ffmpeg-build/out/windows-$arch/include" ]]; then
         ffmpeg_build=$(cd "$root/../../ffmpeg-build" && pwd)
+    elif [[ -d "$v4/ffmpeg-build/out/windows-$arch/include" ]]; then
+        ffmpeg_build=$(cd "$v4/ffmpeg-build" && pwd)
     elif [[ -d "$root/../../out/windows-$arch/include" ]]; then
         ffmpeg_build=$(cd "$root/../.." && pwd)
+    elif [[ -d "$v4/ffmpeg-build" ]]; then
+        ffmpeg_build=$(cd "$v4/ffmpeg-build" && pwd)
     elif [[ -d "$root/../../ffmpeg-build" ]]; then
         ffmpeg_build=$(cd "$root/../../ffmpeg-build" && pwd)
     elif [[ -d "$root/../../ffmpeg ymusic" ]]; then

@@ -66,7 +66,8 @@ tools/package-windows.sh --setup            # installer
 - The `.deb` needs only `dpkg-deb` (no fakeroot).
 - The Windows installer needs [Inno Setup 6](https://jrsoftware.org/isinfo.php), found where it installs
   or through `ISCC`. `package-windows.sh` builds the engine bundles first through the YMusicV4 Gradle
-  wrapper, so Windows packaging also needs the JDK and Node.js used by that build.
+  wrapper, so Windows packaging also needs the JDK and Node.js used by that build. It finds
+  `ffmpeg-build` beside the checkout or copied into its root.
 
 ## License
 
