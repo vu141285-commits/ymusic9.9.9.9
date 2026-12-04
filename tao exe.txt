@@ -41,3 +41,11 @@ cd "$YMUSIC_V4_DIR/desktopRust"
 bash tools/package-windows.sh --setup
 
 
+
+
+export PATH="/c/msys64/ucrt64/bin:/usr/bin:$PATH"
+export FFMPEG_BUILD_DIR="/h/GitHub/ymusic9.9.9.9/ffmpeg-build"
+cd /h/GitHub/ymusic9.9.9.9/desktopRust
+bash tools/package-windows.sh --setup
+
+
