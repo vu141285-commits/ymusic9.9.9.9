@@ -10,7 +10,9 @@ use std::sync::Arc;
 use ym_common::log::Logger;
 use ym_ytmedia::sabr::AdaptiveFormat;
 
+use crate::dsp::{self, DspSettings};
 use crate::error::DownloadError;
+use crate::service::DspSource;
 use crate::ffmpeg::{self, Ffmpeg, Metadata, SubtitleInput, iso639_2};
 use crate::model::{DownloadFormat, DownloadTask};
 use crate::names;
@@ -22,6 +24,8 @@ const OUT_SCRATCH: &str = "out";
 const OUT_TAGGED_SCRATCH: &str = "out-tagged";
 const READY_SCRATCH: &str = "ready";
 const COVER_SCRATCH: &str = "cover";
+const DSP_IN_SCRATCH: &str = "dsp-in";
+const DSP_OUT_SCRATCH: &str = "dsp-out";
 
 /// A published download: its file and the media facts library ingest uses.
 #[derive(Clone, Debug)]
@@ -46,6 +50,7 @@ pub struct Pipeline {
     pub downloader: StreamDownloader,
     pub ffmpeg: Option<Ffmpeg>,
     pub storage: Arc<DownloadStorage>,
+    pub dsp: Option<DspSource>,
     pub log: Logger,
 }
 
@@ -107,46 +112,64 @@ impl Pipeline {
                 title: Some(caption.name.clone()),
             })
             .collect();
+        let active_dsp = self.dsp.as_ref().and_then(|source| source()).filter(DspSettings::is_active);
+        let dsp_pcm = if let Some(settings) = active_dsp {
+            self.prepare_dsp_pcm(ffmpeg, &task.id, audio, settings).await
+        } else { None };
         let mut out_name = OUT_SCRATCH;
         match format {
             DownloadFormat::Mp3 => {
                 let cover = self.cover_art(task).await?;
-                let args = ffmpeg::mp3_args(audio, &out, task.audio_quality, cover.as_deref(), &metadata);
-                self.with_cover_retry(ffmpeg, args, cover.is_some(), &mut on_progress, || {
-                    ffmpeg::mp3_args(audio, &out, task.audio_quality, None, &metadata)
-                })
-                .await?;
-                if !streams.captions.is_empty() && self.with_lyrics(&task.id, &out, &streams.captions)? {
-                    out_name = OUT_TAGGED_SCRATCH;
+                if let Some(pcm) = dsp_pcm.as_deref() {
+                    let args = ffmpeg::mp3_pcm_args(pcm, &out, task.audio_quality, cover.as_deref(), &metadata);
+                    self.with_cover_retry(ffmpeg, args, cover.is_some(), &mut on_progress, || ffmpeg::mp3_pcm_args(pcm, &out, task.audio_quality, None, &metadata)).await?;
+                } else {
+                    let args = ffmpeg::mp3_args(audio, &out, task.audio_quality, cover.as_deref(), &metadata);
+                    self.with_cover_retry(ffmpeg, args, cover.is_some(), &mut on_progress, || ffmpeg::mp3_args(audio, &out, task.audio_quality, None, &metadata)).await?;
                 }
+                if !streams.captions.is_empty() && self.with_lyrics(&task.id, &out, &streams.captions)? { out_name = OUT_TAGGED_SCRATCH; }
             }
             DownloadFormat::Wma => {
-                let args = ffmpeg::wma_args(audio, &out, task.audio_quality, &metadata);
+                let args = if let Some(pcm) = dsp_pcm.as_deref() { ffmpeg::wma_pcm_args(pcm, &out, task.audio_quality, &metadata) } else { ffmpeg::wma_args(audio, &out, task.audio_quality, &metadata) };
                 ffmpeg.run(args, Some(&mut on_progress)).await?;
             }
             DownloadFormat::M4a => {
                 let cover = self.cover_art(task).await?;
-                let args = ffmpeg::m4a_args(audio, &out, &subtitles, cover.as_deref(), &metadata);
-                self.with_cover_retry(ffmpeg, args, cover.is_some(), &mut on_progress, || {
-                    ffmpeg::m4a_args(audio, &out, &subtitles, None, &metadata)
-                })
-                .await?;
-            }
-            DownloadFormat::AudioWebm => {
-                ffmpeg.run(ffmpeg::opus_args(audio, &out, &metadata), Some(&mut on_progress)).await?;
-                if self.with_opus_tags(task, &out, &streams.captions).await? {
-                    out_name = OUT_TAGGED_SCRATCH;
+                let mut done = false;
+                if let Some(pcm) = dsp_pcm.as_deref() {
+                    let args = ffmpeg::m4a_aac_pcm_args(pcm, &out, task.audio_quality, &subtitles, cover.as_deref(), &metadata);
+                    done = self.with_cover_retry(ffmpeg, args, cover.is_some(), &mut on_progress, || ffmpeg::m4a_aac_pcm_args(pcm, &out, task.audio_quality, &subtitles, None, &metadata)).await.is_ok();
+                }
+                if !done {
+                    let args = ffmpeg::m4a_args(audio, &out, &subtitles, cover.as_deref(), &metadata);
+                    self.with_cover_retry(ffmpeg, args, cover.is_some(), &mut on_progress, || ffmpeg::m4a_args(audio, &out, &subtitles, None, &metadata)).await?;
                 }
             }
-            DownloadFormat::VideoWebm | DownloadFormat::VideoMp4 => {
-                let video = streams
-                    .video
-                    .as_ref()
-                    .ok_or_else(|| DownloadError::technical("R70029", "video output without a video stream"))?;
-                let webm = format == DownloadFormat::VideoWebm;
-                let args = ffmpeg::mux_args(&video.path, audio, &out, &subtitles, &metadata, webm);
-                ffmpeg.run(args, Some(&mut on_progress)).await?;
+            DownloadFormat::AudioWebm => {
+                let done = match dsp_pcm.as_deref() {
+                    Some(pcm) => ffmpeg.run(ffmpeg::opus_pcm_args(pcm, &out, task.audio_quality, &metadata), Some(&mut on_progress)).await.is_ok(),
+                    None => false,
+                };
+                if !done { ffmpeg.run(ffmpeg::opus_args(audio, &out, &metadata), Some(&mut on_progress)).await?; }
+                if self.with_opus_tags(task, &out, &streams.captions).await? { out_name = OUT_TAGGED_SCRATCH; }
             }
+            DownloadFormat::VideoWebm | DownloadFormat::VideoMp4 => {
+                let video = streams.video.as_ref().ok_or_else(|| DownloadError::technical("R70029", "video output without a video stream"))?;
+                let webm = format == DownloadFormat::VideoWebm;
+                let done = if let Some(pcm) = dsp_pcm.as_deref() {
+                    if webm {
+                        ffmpeg.run(ffmpeg::mux_webm_pcm_args(&video.path, pcm, &out, &subtitles, &metadata), Some(&mut on_progress)).await.is_ok()
+                    } else {
+                        ffmpeg.run(ffmpeg::mux_mp4_pcm_args(&video.path, pcm, &out, "aac", "256k", &subtitles, &metadata), Some(&mut on_progress)).await.is_ok()
+                            || ffmpeg.run(ffmpeg::mux_mp4_pcm_args(&video.path, pcm, &out, "libmp3lame", "320k", &subtitles, &metadata), Some(&mut on_progress)).await.is_ok()
+                    }
+                } else { false };
+                if !done { ffmpeg.run(ffmpeg::mux_args(&video.path, audio, &out, &subtitles, &metadata, webm), Some(&mut on_progress)).await?; }
+            }
+        }
+        if dsp_pcm.is_some() {
+            let _ = self.storage.scratch(&task.id, DSP_IN_SCRATCH).map(|path| remove_if_present(&path));
+            let _ = self.storage.scratch(&task.id, DSP_OUT_SCRATCH).map(|path| remove_if_present(&path));
         }
         let ready = self.mark_ready(&task.id, out_name, audio_format, video_format, gain)?;
         self.publish(task, format, &ready, folder)
@@ -154,6 +177,21 @@ impl Pipeline {
 
     /// A cover ffmpeg rejects is dropped and the conversion rerun without it: cover art is
     /// best-effort, the song still publishes.
+
+    async fn prepare_dsp_pcm(&self, ffmpeg: &Ffmpeg, task_id: &str, audio: &Path, settings: DspSettings) -> Option<PathBuf> {
+        let pcm_in = self.storage.scratch(task_id, DSP_IN_SCRATCH).ok()?;
+        let pcm_out = self.storage.scratch(task_id, DSP_OUT_SCRATCH).ok()?;
+        if ffmpeg.run(ffmpeg::decode_pcm_s16le_args(audio, &pcm_in), None).await.is_err() || !fs::metadata(&pcm_in).is_ok_and(|m| m.len() >= 4) {
+            let _ = remove_if_present(&pcm_in); return None;
+        }
+        let (pin, pout) = (pcm_in.clone(), pcm_out.clone());
+        let res = tokio::task::spawn_blocking(move || dsp::process_s16le_pcm(&pin, &pout, &settings)).await;
+        let _ = remove_if_present(&pcm_in);
+        match res {
+            Ok(Ok(())) if fs::metadata(&pcm_out).is_ok_and(|m| m.len() >= 4) => Some(pcm_out),
+            _ => { let _ = remove_if_present(&pcm_out); None }
+        }
+    }
     async fn with_cover_retry(
         &self,
         ffmpeg: &Ffmpeg,

@@ -31,6 +31,8 @@ struct AudioFx {
     float bass_db;
     float preamp_db;
     float width;
+    float stereo_motion;
+    float pan_phase;
     float speed;
     float pitch;
     Biquad peak[AFX_BANDS];
@@ -224,6 +226,8 @@ static void rebuild(AudioFx *fx)
     fx->lim_release = 1.f - expf(-1.f / (AFX_LIMIT_RELEASE_S * fs));
     if (fabsf(fx->width - 1.f) >= 0.02f)
         fx->color_on = 1;
+    if (fx->stereo_motion >= 0.01f)
+        fx->color_on = 1;
     if (fabsf(fx->volume - 1.f) >= 0.001f)
         fx->color_on = 1;
 }
@@ -288,6 +292,7 @@ void audio_fx_reset(AudioFx *fx)
         bq_clear(&fx->peak[i]);
     bq_clear(&fx->bass);
     fx->lim_gain = 1.f;
+    fx->pan_phase = 0.f;
     memset(fx->vis, 0, sizeof(fx->vis));
     memset(fx->vis_hold, 0, sizeof(fx->vis_hold));
     fx->vis_w = 0;
@@ -352,6 +357,16 @@ void audio_fx_set_virtualizer(AudioFx *fx, float width)
         return;
     pthread_mutex_lock(&fx->mu);
     fx->width = clampf(width, 0.f, 2.f);
+    rebuild(fx);
+    pthread_mutex_unlock(&fx->mu);
+}
+
+void audio_fx_set_stereo_motion(AudioFx *fx, float amount)
+{
+    if (!fx)
+        return;
+    pthread_mutex_lock(&fx->mu);
+    fx->stereo_motion = clampf(amount, 0.f, 1.f);
     rebuild(fx);
     pthread_mutex_unlock(&fx->mu);
 }
@@ -506,6 +521,8 @@ void audio_fx_color(AudioFx *fx, int16_t *s16, int frames, int ch)
     nch = ch < 1 ? 1 : (ch > 2 ? 2 : ch);
     pthread_mutex_lock(&fx->mu);
     if (fx->color_on) {
+        float fs = (float)(fx->rate > 0 ? fx->rate : 48000);
+        float pan_step = 2.f * PI * 0.35f / fs;
         for (i = 0; i < frames; i++) {
             float l, r, mid, side, y, peak, target;
             l = (float)s16[i * nch] * fx->pre;
@@ -523,6 +540,22 @@ void audio_fx_color(AudioFx *fx, int16_t *s16, int frames, int ch)
                 side = 0.5f * (l - r) * fx->width;
                 l = mid + side;
                 r = mid - side;
+            }
+            if (nch > 1 && fx->stereo_motion >= 0.01f) {
+                float pan = sinf(fx->pan_phase) * fx->stereo_motion * 0.92f;
+                fx->pan_phase += pan_step;
+                if (fx->pan_phase >= 2.f * PI) fx->pan_phase -= 2.f * PI;
+                if (pan <= 0.f) {
+                    float theta = (pan + 1.f) * (0.5f * PI);
+                    float next_l = l + r * cosf(theta);
+                    float next_r = r * sinf(theta);
+                    l = next_l; r = next_r;
+                } else {
+                    float theta = pan * (0.5f * PI);
+                    float next_l = l * cosf(theta);
+                    float next_r = r + l * sinf(theta);
+                    l = next_l; r = next_r;
+                }
             }
             /* Peak limiter: instant attack (never over AFX_LIMIT), smooth release. */
             peak = fmaxf(fabsf(l), nch > 1 ? fabsf(r) : 0.f);

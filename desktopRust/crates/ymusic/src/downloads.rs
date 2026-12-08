@@ -25,6 +25,29 @@ use crate::youtube_session::YoutubeSessions;
 
 /// Where finished downloads go: a `file://` folder URI, shared with the JVM app's key.
 pub const DOWNLOAD_LOCATION_KEY: &str = "download.location";
+pub const BROWSER_DSP_KEY: &str = "browser.dsp";
+pub const DOWNLOAD_DSP_ENABLED_KEY: &str = "download.bakeDsp";
+pub fn load_browser_dsp(settings: &dyn SettingsStore) -> ym_download::DspSettings {
+    settings.get_raw(BROWSER_DSP_KEY).ok().flatten()
+        .and_then(|raw| serde_json::from_str::<ym_download::DspSettings>(&raw).ok())
+        .map(ym_download::DspSettings::clamped).unwrap_or_default()
+}
+pub fn save_browser_dsp(settings: &dyn SettingsStore, dsp: ym_download::DspSettings, log: &Logger) {
+    let raw = serde_json::to_string(&dsp.clamped()).unwrap_or_else(|_| "{}".to_owned());
+    if let Err(err) = settings.put_raw(BROWSER_DSP_KEY, raw) { log.warn(&format!("DSP save: {err}"), None); }
+}
+pub fn download_dsp_enabled(settings: &dyn SettingsStore) -> bool {
+    settings.get_raw(DOWNLOAD_DSP_ENABLED_KEY).ok().flatten().is_none_or(|raw| raw != "0" && raw != "false")
+}
+pub fn set_download_dsp_enabled_async(enabled: bool, cx: &App) {
+    let g = cx.global::<AppGraph>(); let (s, l) = (g.settings.clone(), g.log.fork("downloads"));
+    let v = if enabled { "1" } else { "0" };
+    g.tokio.spawn_blocking(move || { if let Err(e) = s.put_raw(DOWNLOAD_DSP_ENABLED_KEY, v.to_owned()) { l.warn(&format!("DSP flag: {e}"), None); } });
+}
+pub fn active_download_dsp(settings: &dyn SettingsStore) -> Option<ym_download::DspSettings> {
+    if !download_dsp_enabled(settings) { return None; }
+    let dsp = load_browser_dsp(settings); dsp.is_active().then_some(dsp)
+}
 const MAX_CONCURRENT: usize = 3;
 
 struct EngineResolver {
@@ -99,7 +122,7 @@ pub fn open(inputs: DownloadInputs) -> Result<DownloadService, String> {
     }
     let cookies = inputs.cookies;
     let settings = inputs.settings;
-    let (folder_settings, completion_settings) = (settings.clone(), settings.clone());
+    let (folder_settings, dsp_settings, completion_settings) = (settings.clone(), settings.clone(), settings.clone());
     let media = inputs.media;
     let completion_log = log.fork("download-library");
     Ok(DownloadService::new(DownloadConfig {
@@ -122,6 +145,7 @@ pub fn open(inputs: DownloadInputs) -> Result<DownloadService, String> {
         player_cache: inputs.player_cache,
         max_concurrent: MAX_CONCURRENT,
         folder: Arc::new(move || download_folder(folder_settings.as_ref())),
+        dsp: Some(Arc::new(move || active_download_dsp(dsp_settings.as_ref()))),
         on_completed: Some(Arc::new(move |_, result| {
             let Some(file) = url::Url::parse(&result.uri).ok().and_then(|uri| uri.to_file_path().ok()) else {
                 completion_log.warn(&format!("a finished download has no file path: {}", result.uri), None);
@@ -525,6 +549,7 @@ pub fn download_browser_media(req: BrowserMediaRequest, window: &mut Window, cx:
                         }
                     }?;
 
+                    if let Some(dsp) = active_download_dsp(settings.as_ref()) && let Some(bin) = ym_ffmpeg::find_binary() { maybe_apply_browser_dsp(bin, &result.1, dsp, &run_log).await; }
                     let index_path = result.1.clone();
                     let index_log = run_log.clone();
                     let _ = tokio::task::spawn_blocking(move || {
@@ -554,6 +579,7 @@ pub fn download_browser_media(req: BrowserMediaRequest, window: &mut Window, cx:
         .detach();
 }
 
+async fn maybe_apply_browser_dsp(bin: PathBuf, target: &Path, dsp: ym_download::DspSettings, log: &Logger) { let Some(p) = target.parent() else { return; }; let ext = target.extension().and_then(|e| e.to_str()).unwrap_or("mp4"); let dir = p.join(format!(".ym-dsp-{}", uuid::Uuid::new_v4())); if tokio::fs::create_dir_all(&dir).await.is_err() { return; } let out = dir.join(format!("processed.{ext}")); let ff = ym_download::ffmpeg::Ffmpeg::new(bin); if let Ok(true) = ym_download::ffmpeg::apply_dsp_to_media_file(&ff, target, &out, &dir, ext, dsp).await { let bak = dir.join("orig.bak"); if tokio::fs::rename(target, &bak).await.is_ok() && tokio::fs::rename(&out, target).await.is_err() { let _ = tokio::fs::rename(&bak, target).await; log.warn("browser DSP replace failed", None); } } let _ = tokio::fs::remove_dir_all(&dir).await; }
 const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const CONCURRENT_SEGMENTS: usize = 5;
 

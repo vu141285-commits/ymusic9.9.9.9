@@ -127,6 +127,7 @@ R70034 D download: a scratch file could not be removed
 R70035 D download: the download run panicked
 R70036 D download: the download store (SQLite) failed (not disk full)
 R70037 D download: the video scratch file could not be opened
+R70039 - download: DSP audio processing I/O failed
 R70038 D download: googlevideo withheld media from or rejected the download (StreamProtectionStatus 2/3) while it accepts the player's PO token, so the download's own SABR requests are at fault
 R90015 D app boot: the download stores (downloads.db / download-segments.db) could not be opened
 R90016 D app boot: play-history.db could not be opened
