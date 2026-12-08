@@ -3523,6 +3523,80 @@ impl Shell {
                         ),
                 );
 
+            let dns_active = cx.global::<AppGraph>().http.cloudflare_dns_enabled();
+            let dns_label: SharedString = if dns_active {
+                "1.1.1.1".to_owned()
+            } else if vi {
+                "1.1.1.1 (Tắt)".to_owned()
+            } else {
+                "1.1.1.1 (Off)".to_owned()
+            }
+            .into();
+            let dns_tip: SharedString = if dns_active {
+                if vi {
+                    "DNS 1.1.1.1 (Cloudflare DoH) đang bật — nhấn để tắt"
+                } else {
+                    "Cloudflare 1.1.1.1 DoH active — click to disable"
+                }
+            } else if vi {
+                "DNS 1.1.1.1 đang tắt — nhấn để bật"
+            } else {
+                "Cloudflare 1.1.1.1 DoH disabled — click to enable"
+            }
+            .into();
+            let dns_icon = Icon::empty().path(crate::assets::DNS_ICON).size(px(14.));
+            let dns_icon = if dns_active {
+                dns_icon.text_color(rgb(0xF38020))
+            } else {
+                dns_icon.text_color(theme.muted_foreground)
+            };
+            let dns_btn = Button::new("wv-cloudflare-dns")
+                .outline()
+                .small()
+                .rounded(ButtonRounded::Size(px(999.)))
+                .tooltip(dns_tip.clone())
+                .accessibility_label(dns_tip)
+                .on_click(cx.listener(move |_, _, window, cx| {
+                    let next = !cx.global::<AppGraph>().http.cloudflare_dns_enabled();
+                    cx.global::<AppGraph>().http.set_cloudflare_dns_enabled(next);
+                    let webview_dir = cx
+                        .try_global::<crate::desktop::WindowPrefs>()
+                        .and_then(|prefs| prefs.0.parent().map(|dir| dir.join("webview2")))
+                        .unwrap_or_else(|| crate::data_files::release_data_dir().join("webview2"));
+                    crate::browser_view::set_cloudflare_dns_enabled(next, Some(&webview_dir));
+                    persist_setting(cx, ym_common::http::CLOUDFLARE_DNS_KEY, next.to_string());
+                    let msg = if next {
+                        if vi {
+                            "DNS 1.1.1.1: Đã bật Cloudflare DoH (mở lại app để trình duyệt áp dụng)"
+                        } else {
+                            "DNS 1.1.1.1: Cloudflare DoH enabled (restart app for WebView)"
+                        }
+                    } else if vi {
+                        "DNS 1.1.1.1: Đã tắt (dùng DNS mặc định)"
+                    } else {
+                        "DNS 1.1.1.1: Disabled (using system DNS)"
+                    };
+                    window.push_notification(msg, cx);
+                    cx.notify();
+                }))
+                .child(
+                    h_flex()
+                        .gap(px(4.))
+                        .items_center()
+                        .child(dns_icon)
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(if dns_active {
+                                    theme.foreground
+                                } else {
+                                    theme.muted_foreground
+                                })
+                                .child(dns_label),
+                        ),
+                );
+
             let ext_url = current_url.clone();
             let open_ext_btn = sized_action_icon(
                 "wv-open-external",
@@ -3606,6 +3680,7 @@ impl Shell {
                     })),
                 )
                 .child(adblock_btn)
+                .child(dns_btn)
                 .child(open_ext_btn)
         });
 

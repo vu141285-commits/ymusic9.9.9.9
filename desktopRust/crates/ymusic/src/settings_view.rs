@@ -658,6 +658,15 @@ impl SettingsView {
             save_setting_then(key, value, cx, move |cx| {
                 playback.update(cx, |playback, cx| playback.set_stable_volume(enabled, cx));
             });
+        } else if key == ym_common::http::CLOUDFLARE_DNS_KEY {
+            let enabled = value != "false";
+            cx.global::<AppGraph>().http.set_cloudflare_dns_enabled(enabled);
+            let webview_dir = cx
+                .try_global::<crate::desktop::WindowPrefs>()
+                .and_then(|prefs| prefs.0.parent().map(|dir| dir.join("webview2")))
+                .unwrap_or_else(|| crate::data_files::release_data_dir().join("webview2"));
+            crate::browser_view::set_cloudflare_dns_enabled(enabled, Some(&webview_dir));
+            save_setting(key, value, cx);
         } else {
             save_setting(key, value, cx);
         }
@@ -1062,7 +1071,19 @@ impl Render for SettingsView {
             self.wide(self.focus.row_button(next(), quick_row, cx)),
         ];
 
+        let vi = ym_i18n::current_locale().starts_with("vi");
         let privacy = vec![
+            self.toggle(
+                next(),
+                ym_common::http::CLOUDFLARE_DNS_KEY,
+                "DNS 1.1.1.1 (Cloudflare DoH)",
+                if vi {
+                    "Dùng DNS 1.1.1.1 mã hóa HTTPS cho toàn bộ kết nối & trình duyệt (mở lại app nếu đổi cho WebView)"
+                } else {
+                    "Encrypt DNS via Cloudflare 1.1.1.1 DoH for downloads & browser (restart app for WebView change)"
+                },
+                cx,
+            ),
             self.toggle(next(), CRASH_REPORTS_KEY, t(Str::SettingsCrashReports), t(Str::SettingsCrashReportsHint), cx),
             self.toggle(next(), STATS_KEY, t(Str::SettingsStats), t(Str::SettingsStatsHint), cx),
         ];

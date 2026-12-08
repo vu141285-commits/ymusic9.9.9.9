@@ -10284,6 +10284,7 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

@@ -13,6 +13,18 @@ use std::sync::{Arc, Mutex};
 
 use gpui_kit::{Bounds, Pixels, Window};
 
+static CLOUDFLARE_DNS_ENABLED: AtomicBool = AtomicBool::new(true);
+
+pub fn set_cloudflare_dns_enabled(enabled: bool, data_dir: Option<&std::path::Path>) {
+    CLOUDFLARE_DNS_ENABLED.store(enabled, Ordering::Relaxed);
+    #[cfg(target_os = "windows")]
+    if let Some(dir) = data_dir {
+        platform::configure_dns_in_local_state(dir, enabled);
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = data_dir;
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BrowserStatus {
     Idle,
@@ -541,6 +553,43 @@ mod platform {
         }
     }
 
+    #[cfg(target_os = "windows")]
+    pub(super) fn configure_dns_in_local_state(data_dir: &std::path::Path, use_cloudflare_dns: bool) {
+        let eb_dir = data_dir.join("EBWebView");
+        let state_path = eb_dir.join("Local State");
+        let mut root = std::fs::read_to_string(&state_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .filter(|val| val.is_object())
+            .unwrap_or_else(|| serde_json::Value::Object(serde_json::Map::new()));
+        let Some(root_obj) = root.as_object_mut() else {
+            return;
+        };
+        let doh_obj = if use_cloudflare_dns {
+            serde_json::json!({
+                "mode": "secure",
+                "templates": "https://1.1.1.1/dns-query{?dns} https://1.0.0.1/dns-query{?dns}"
+            })
+        } else {
+            serde_json::json!({
+                "mode": "automatic"
+            })
+        };
+        let async_dns_obj = serde_json::json!({
+            "enabled": use_cloudflare_dns
+        });
+        if root_obj.get("dns_over_https") == Some(&doh_obj) && root_obj.get("async_dns") == Some(&async_dns_obj) {
+            return;
+        }
+        root_obj.insert("dns_over_https".to_owned(), doh_obj);
+        root_obj.insert("async_dns".to_owned(), async_dns_obj);
+        if std::fs::create_dir_all(&eb_dir).is_ok()
+            && let Ok(updated) = serde_json::to_string(&root)
+        {
+            let _ = std::fs::write(&state_path, updated);
+        }
+    }
+
     pub(super) fn create_webview(
         raw_parent: RawWindowHandle,
         data_dir: Option<PathBuf>,
@@ -552,7 +601,10 @@ mod platform {
         if let Some(dir) = &data_dir {
             let _ = std::fs::create_dir_all(dir);
             #[cfg(target_os = "windows")]
-            disable_fedcm_in_preferences(dir);
+            {
+                disable_fedcm_in_preferences(dir);
+                configure_dns_in_local_state(dir, super::CLOUDFLARE_DNS_ENABLED.load(Ordering::Relaxed));
+            }
         }
         let mut context = WebContext::new(data_dir);
         let nav_start = sender.clone();
@@ -694,9 +746,12 @@ mod platform {
         #[cfg(target_os = "windows")]
         let builder = {
             use wry::WebViewBuilderExtWindows;
-            builder.with_additional_browser_args(
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,FedCm,FedCmWithoutWellKnownEnforcement,FedCmAuthz,TrackingProtection3pcd --autoplay-policy=no-user-gesture-required",
-            )
+            let args = if super::CLOUDFLARE_DNS_ENABLED.load(Ordering::Relaxed) {
+                "--enable-features=DnsOverHttps --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,FedCm,FedCmWithoutWellKnownEnforcement,FedCmAuthz,TrackingProtection3pcd --autoplay-policy=no-user-gesture-required"
+            } else {
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,FedCm,FedCmWithoutWellKnownEnforcement,FedCmAuthz,TrackingProtection3pcd --autoplay-policy=no-user-gesture-required"
+            };
+            builder.with_additional_browser_args(args)
         };
 
         let parent = RawParentHandle(raw_parent);

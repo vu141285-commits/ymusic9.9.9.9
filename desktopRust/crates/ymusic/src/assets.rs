@@ -80,6 +80,11 @@ pub const ADGUARD_ICON: &str = "brand/adguard.svg";
 
 const ADGUARD_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2L4 5.2v5.9c0 5.1 3.4 9.8 8 10.9 4.6-1.1 8-5.8 8-10.9V5.2L12 2Zm-1.1 13.4L7.4 12l1.4-1.4 2.1 2.1 4.4-4.4 1.4 1.4-5.8 5.7Z"/></svg>"#;
 
+/// Monochrome DNS 1.1.1.1 cloud mark, tinted by its text color.
+pub const DNS_ICON: &str = "brand/dns-1111.svg";
+
+const DNS_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96ZM11.5 17v-3H9l4.5-6v3H16l-4.5 6Z"/></svg>"#;
+
 /// The JVM cookie guide's pointer (its `drawCursor` path), with the tip 5 across and 1 down in its 20 box.
 pub const GUIDE_CURSOR_ICON: &str = "guide/cursor.svg";
 
@@ -449,6 +454,9 @@ impl AssetSource for AppAssets {
         }
         if path == ADGUARD_ICON {
             return Ok(Some(Cow::Borrowed(ADGUARD_SVG)));
+        }
+        if path == DNS_ICON {
+            return Ok(Some(Cow::Borrowed(DNS_SVG)));
         }
         if path == GUIDE_CURSOR_ICON {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/guide-cursor.svg"))));
