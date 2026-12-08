@@ -83,6 +83,7 @@ const CHROME_BROWSER_GITHUB: usize = 18;
 const CHROME_BROWSER_GROK: usize = 19;
 const CHROME_BROWSER_GITHUB_COPILOT: usize = 20;
 const CHROME_BROWSER_COPILOT: usize = 21;
+const CHROME_BROWSER_PINTEREST: usize = 22;
 const CHROME_BROWSER_YTMUSIC_WEB: usize = 23;
 const CHROME_BROWSER_FORWARD: usize = 24;
 
@@ -95,8 +96,8 @@ struct BrowserTab {
 }
 
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
+const ADBLOCK_ENABLED_KEY: &str = "browser.adblockEnabled";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
-const ADBLOCK_KEY: &str = "browser.adblock";
 const OMNIBOX_HISTORY_LIMIT: usize = 500;
 const OMNIBOX_SUGGEST_DEBOUNCE: Duration = Duration::from_millis(220);
 const YOUTUBE_HOME_URL: &str = "https://www.youtube.com";
@@ -108,6 +109,7 @@ const GITHUB_HOME_URL: &str = "https://github.com";
 const GROK_HOME_URL: &str = "https://grok.com/";
 const GITHUB_COPILOT_HOME_URL: &str = "https://github.com/copilot";
 const COPILOT_HOME_URL: &str = "https://copilot.com/";
+const PINTEREST_HOME_URL: &str = "https://www.pinterest.com/";
 const YTMUSIC_WEB_HOME_URL: &str = "https://music.youtube.com/";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
 
@@ -197,6 +199,7 @@ enum Section {
     Grok,
     GitHubCopilot,
     Copilot,
+    Pinterest,
     YtMusicWeb,
     YouTube,
     Feedback,
@@ -209,6 +212,7 @@ impl Section {
         &[
             Section::YouTube,
             Section::YtMusicWeb,
+            Section::Pinterest,
             Section::Bing,
             Section::Gmail,
             Section::Gemini,
@@ -221,7 +225,7 @@ impl Section {
         ],
     ];
 
-    const ALL: [Section; 18] = [
+    const ALL: [Section; 19] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -231,6 +235,7 @@ impl Section {
         Section::Donate,
         Section::YouTube,
         Section::YtMusicWeb,
+        Section::Pinterest,
         Section::Bing,
         Section::Gmail,
         Section::Gemini,
@@ -266,6 +271,7 @@ impl Section {
             Section::Donate => "donate",
             Section::YouTube => "youtube",
             Section::YtMusicWeb => "ytmusic_web",
+            Section::Pinterest => "pinterest",
             Section::Bing => "bing",
             Section::Gmail => "gmail",
             Section::Gemini => "gemini",
@@ -286,6 +292,7 @@ impl Section {
         match self {
             Section::YouTube => "YouTube",
             Section::YtMusicWeb => "YT Music Web",
+            Section::Pinterest => "Pinterest",
             Section::Bing => "Bing",
             Section::Gmail => "vu141285@gmail.com",
             Section::Gemini => "Gemini AI",
@@ -305,6 +312,7 @@ impl Section {
                 Section::Feedback => Str::SectionFeedback,
                 Section::YouTube
                 | Section::YtMusicWeb
+                | Section::Pinterest
                 | Section::Bing
                 | Section::Gmail
                 | Section::Gemini
@@ -330,6 +338,7 @@ impl Section {
             Section::Donate => Icon::new(MaterialIcon::FavoriteBorderOutlined),
             Section::YouTube => Icon::empty().path(crate::assets::YOUTUBE_ICON),
             Section::YtMusicWeb => Icon::empty().path(crate::assets::YTMUSIC_WEB_ICON),
+            Section::Pinterest => Icon::empty().path(crate::assets::PINTEREST_ICON),
             Section::Bing => Icon::empty().path(crate::assets::BING_ICON),
             Section::Gmail => Icon::new(MaterialIcon::EmailOutlined),
             Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
@@ -857,9 +866,14 @@ impl Shell {
         };
         let omnibox = cx.new(|cx| InputState::new(window, cx).placeholder(omnibox_engine.placeholder()));
         let omnibox_sub = Self::subscribe_omnibox(&omnibox, window, cx);
+        let adblock_enabled = settings
+            .get_raw(ADBLOCK_ENABLED_KEY)
+            .ok()
+            .flatten()
+            .and_then(|raw| raw.parse::<bool>().ok())
+            .unwrap_or(true);
         let mut browser = BrowserHost::new();
-        let adblock_on = settings.get_raw(ADBLOCK_KEY).ok().flatten().is_none_or(|raw| raw != "false");
-        browser.set_adblock_enabled(adblock_on);
+        browser.set_adblock_enabled(adblock_enabled);
         if let Ok(cookies) = cx.global::<AppGraph>().cookies.export_all()
             && !cookies.is_empty()
         {
@@ -2181,6 +2195,20 @@ impl Shell {
             self.sync_cookies_from_browser(cookies, cx);
             return;
         }
+        if let BrowserEvent::CaptureLinkRequested = event {
+            self.download_from_browser(window, cx);
+            return;
+        }
+        if let BrowserEvent::NewDownloadRequested = event {
+            self.open_new_download_dialog_from_browser(window, cx);
+            return;
+        }
+        if let BrowserEvent::DspChanged(dsp) = event {
+            let graph = cx.global::<AppGraph>();
+            let (settings, log) = (graph.settings.clone(), graph.log.fork("dsp"));
+            graph.tokio.spawn_blocking(move || crate::downloads::save_browser_dsp(settings.as_ref(), dsp, &log));
+            return;
+        }
         if let BrowserEvent::NewWindow(ref popup_url) = event
             && !popup_url.trim().is_empty()
         {
@@ -2330,6 +2358,46 @@ impl Shell {
         self.browser_bounds.set(Bounds::default());
         self.browser.hide();
         cx.notify();
+    }
+
+    fn open_new_download_dialog_from_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.probe_media();
+        let current_url = unwrap_google_redirect(self.browser.url());
+        let browser_title = self.browser.title().to_owned();
+        let non_yt_streams: Vec<crate::downloads::BrowserMediaRequest> = self
+            .browser
+            .detected_streams()
+            .iter()
+            .filter(|media| !media.is_youtube())
+            .map(|media| {
+                let title = clean_browser_media_title(
+                    if media.title.trim().is_empty() { &browser_title } else { &media.title },
+                    "video",
+                );
+                let referer = (!current_url.is_empty()).then(|| current_url.clone());
+                let cookies = (!media.cookies.trim().is_empty()).then(|| media.cookies.clone());
+                crate::downloads::BrowserMediaRequest {
+                    url: media.url.clone(),
+                    audio_url: None,
+                    title,
+                    kind: media.kind,
+                    referer,
+                    cookies,
+                }
+            })
+            .collect();
+        let referer = (!current_url.is_empty()).then_some(current_url);
+        let default_title = non_yt_streams
+            .first()
+            .map(|s| s.title.clone())
+            .unwrap_or_else(|| clean_browser_media_title(&browser_title, "video"));
+        crate::browser_download_dialog::BrowserStreamPicker::open(
+            non_yt_streams,
+            default_title,
+            referer,
+            window,
+            cx,
+        );
     }
 
     fn download_from_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2689,6 +2757,7 @@ impl Shell {
             | Section::Grok
             | Section::GitHubCopilot
             | Section::Copilot
+            | Section::Pinterest
             | Section::YtMusicWeb => div().into_any_element(),
         }
     }
@@ -3384,19 +3453,85 @@ impl Shell {
                 if can_download { btn.primary() } else { btn.outline() }
             };
 
-            let ext_url = if is_youtube_url(&current_url) {
-                current_url.clone()
+            let adguard_active = self.browser.adblock_enabled();
+            let blocked_total = self.browser.blocked_count();
+            let adblock_label: SharedString = if !adguard_active {
+                if vi { "AdGuard (Tắt)".to_owned() } else { "AdGuard (Off)".to_owned() }
+            } else if blocked_total > 0 {
+                format!("AdGuard · {blocked_total}")
             } else {
-                YOUTUBE_HOME_URL.to_owned()
+                "AdGuard".to_owned()
+            }
+            .into();
+            let adblock_tip: SharedString = if !adguard_active {
+                if vi {
+                    "AdGuard đang tạm tắt — nhấn để bật lại chặn quảng cáo".to_owned()
+                } else {
+                    "AdGuard paused — click to enable ad blocking".to_owned()
+                }
+            } else if vi {
+                format!("AdGuard đang bật & chặn quảng cáo (đã chặn {blocked_total} mục) — nhấn để tắt")
+            } else {
+                format!("AdGuard protection active ({blocked_total} blocked) — click to pause")
+            }
+            .into();
+            let adguard_icon = Icon::empty().path(crate::assets::ADGUARD_ICON).size(px(14.));
+            let adguard_icon = if adguard_active {
+                adguard_icon.text_color(rgb(0x68BC71))
+            } else {
+                adguard_icon.text_color(theme.muted_foreground)
             };
-            let open_ext_btn = Button::new("wv-open-adguard")
+            let adblock_btn = Button::new("wv-adblock")
+                .outline()
                 .small()
                 .rounded(ButtonRounded::Size(px(999.)))
-                .outline()
-                .accessibility_label("AdGuard")
-                .icon(Icon::new(MaterialIcon::OpenInNewOutlined))
-                .label("AdGuard")
-                .on_click(move |_, _, cx| cx.open_url(&ext_url));
+                .tooltip(adblock_tip.clone())
+                .accessibility_label(adblock_tip)
+                .on_click(cx.listener(move |shell, _, window, cx| {
+                    let next = !shell.browser.adblock_enabled();
+                    shell.browser.set_adblock_enabled(next);
+                    persist_setting(cx, ADBLOCK_ENABLED_KEY, next.to_string());
+                    let msg = if next {
+                        if vi {
+                            "AdGuard: Đã bật chặn quảng cáo"
+                        } else {
+                            "AdGuard: Ad blocking enabled"
+                        }
+                    } else if vi {
+                        "AdGuard: Đã tạm tắt chặn quảng cáo"
+                    } else {
+                        "AdGuard: Ad blocking paused"
+                    };
+                    window.push_notification(msg, cx);
+                    cx.notify();
+                }))
+                .child(
+                    h_flex()
+                        .gap(px(4.))
+                        .items_center()
+                        .child(adguard_icon)
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(if adguard_active {
+                                    theme.foreground
+                                } else {
+                                    theme.muted_foreground
+                                })
+                                .child(adblock_label),
+                        ),
+                );
+
+            let ext_url = current_url.clone();
+            let open_ext_btn = sized_action_icon(
+                "wv-open-external",
+                MaterialIcon::OpenInNewOutlined,
+                if vi { "Mở bằng trình duyệt ngoài" } else { "Open in external browser" },
+                16.,
+                28.,
+            )
+            .on_click(move |_, _, cx| cx.open_url(&ext_url));
 
             h_flex()
                 .gap(px(4.))
@@ -3470,6 +3605,7 @@ impl Shell {
                         cx.notify();
                     })),
                 )
+                .child(adblock_btn)
                 .child(open_ext_btn)
         });
 
@@ -3559,6 +3695,15 @@ impl Shell {
             "YT Music",
             cx,
         );
+        let pinterest_home = self.bookmark_chip(
+            CHROME_BROWSER_PINTEREST,
+            "browser-pinterest-home",
+            PINTEREST_HOME_URL,
+            if vi { "Mở Pinterest.com" } else { "Open Pinterest.com" },
+            pinterest_badge(15., &theme),
+            "Pinterest",
+            cx,
+        );
         let google_home = self.bookmark_chip(
             CHROME_BROWSER_GOOGLE,
             "browser-google-home",
@@ -3646,6 +3791,7 @@ impl Shell {
             .border_color(theme.border.opacity(0.6))
             .child(youtube_home)
             .child(ytmusic_web_home)
+            .child(pinterest_home)
             .child(google_home)
             .child(bing_home)
             .child(gemini_home)
@@ -4263,6 +4409,8 @@ impl Shell {
                     shell.open_in_browser(GITHUB_COPILOT_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::Copilot {
                     shell.open_in_browser(COPILOT_HOME_URL.to_owned(), window, cx);
+                } else if section == Section::Pinterest {
+                    shell.open_in_browser(PINTEREST_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::YtMusicWeb {
                     shell.open_in_browser(YTMUSIC_WEB_HOME_URL.to_owned(), window, cx);
                 } else {
@@ -5161,6 +5309,29 @@ fn ytmusic_web_wordmark(theme: &gpui_kit::component::Theme) -> Div {
         .child("YT Music")
 }
 
+fn pinterest_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
+    div()
+        .size(px(size))
+        .rounded_full()
+        .bg(rgb(0xE60023))
+        .border_1()
+        .border_color(theme.border)
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::empty().path(crate::assets::PINTEREST_ICON).size(px((size * 0.72).round())).text_color(white()))
+}
+
+fn pinterest_wordmark() -> Div {
+    h_flex()
+        .items_center()
+        .text_xs()
+        .font_semibold()
+        .text_color(rgb(0xE60023))
+        .child("Pinterest")
+}
+
 fn tab_display_title(tab: &BrowserTab) -> String {
     let trimmed = tab.title.trim();
     if !trimmed.is_empty() {
@@ -5187,6 +5358,8 @@ fn site_icon_for_url(url: &str, theme: &gpui_kit::component::Theme) -> AnyElemen
         ytmusic_web_badge(15., theme).into_any_element()
     } else if host == "youtube.com" || host.ends_with(".youtube.com") || host == "youtu.be" {
         youtube_play_badge(16., 11.).into_any_element()
+    } else if host.contains("pinterest.") {
+        pinterest_badge(15., theme).into_any_element()
     } else if host == "gemini.google.com" {
         gemini_badge(15., theme).into_any_element()
     } else if host == "aistudio.google.com" {

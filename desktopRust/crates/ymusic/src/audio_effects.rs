@@ -57,6 +57,14 @@ impl AudioEffects {
             if let Some(preamp) = saved.get(12) {
                 effects.tone.preamp_db = gain(*preamp);
             }
+            if let Some(stereo) = saved.get(13) {
+                effects.tone.stereo_motion = stereo.clamp(0.0, 1.0);
+            } else {
+                let dsp = crate::downloads::load_browser_dsp(settings);
+                effects.tone.stereo_motion = if dsp.enabled { f32::from(dsp.stereo) / 100.0 } else { 0.0 };
+            }
+        } else {
+            effects.tone = crate::equalizer::dsp_to_tone(crate::downloads::load_browser_dsp(settings));
         }
         effects
     }
@@ -69,7 +77,16 @@ impl AudioEffects {
         [
             (SPEED_KEY, float(self.speed)),
             (PITCH_KEY, float(self.pitch)),
-            (EQ_KEY, format!("{},{},{bands},{}", float(tone.bass_db), float(tone.virtualizer), float(tone.preamp_db))),
+            (
+                EQ_KEY,
+                format!(
+                    "{},{},{bands},{},{}",
+                    float(tone.bass_db),
+                    float(tone.virtualizer),
+                    float(tone.preamp_db),
+                    float(tone.stereo_motion),
+                ),
+            ),
         ]
     }
 }

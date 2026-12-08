@@ -54,6 +54,9 @@ pub enum BrowserEvent {
     UrlChanged(String),
     NewWindow(String),
     AdBlocked,
+    CaptureLinkRequested,
+    NewDownloadRequested,
+    DspChanged(ym_download::DspSettings),
     MediaDetected(Vec<DetectedMedia>),
     CookiesCaptured(Vec<ym_signin::SessionCookie>),
 }
@@ -563,10 +566,11 @@ mod platform {
         let ipc_ev = sender.clone();
         let ipc_blocked = blocked_count;
         let init_script = format!(
-            "{}\n{}\n{}",
+            "{}\n{}\n{}\n{}",
             FEDCM_DISABLE_SCRIPT,
             crate::adblock::build_init_script(adblock.load(Ordering::Relaxed)),
-            MEDIA_TRACKER_SCRIPT
+            MEDIA_TRACKER_SCRIPT,
+            YOUTUBE_ENHANCE_SCRIPT
         );
 
         let builder = WebViewBuilder::new_with_web_context(&mut context)
@@ -582,6 +586,14 @@ mod platform {
                 if body == "adblocked" {
                     ipc_blocked.fetch_add(1, Ordering::Relaxed);
                     let _ = ipc_ev.unbounded_send(BrowserEvent::AdBlocked);
+                } else if body == "ym:capture_link" {
+                    let _ = ipc_ev.unbounded_send(BrowserEvent::CaptureLinkRequested);
+                } else if body == "ym:new_download" {
+                    let _ = ipc_ev.unbounded_send(BrowserEvent::NewDownloadRequested);
+                } else if let Some(json) = body.strip_prefix("ym:dsp:") {
+                    if let Ok(dsp) = serde_json::from_str::<ym_download::DspSettings>(json) {
+                        let _ = ipc_ev.unbounded_send(BrowserEvent::DspChanged(dsp.clamped()));
+                    }
                 } else if let Some(url) = body.strip_prefix("url:") {
                     if url.starts_with("http://") || url.starts_with("https://") {
                         let _ = ipc_ev.unbounded_send(BrowserEvent::UrlChanged(url.to_owned()));
@@ -683,7 +695,7 @@ mod platform {
         let builder = {
             use wry::WebViewBuilderExtWindows;
             builder.with_additional_browser_args(
-                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,FedCm,FedCmWithoutWellKnownEnforcement,FedCmAuthz,TrackingProtection3pcd --autoplay-policy=no-user-gesture-required --dns-over-https-mode=secure --dns-over-https-templates=https://dns.google/dns-query{?dns}",
+                "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,FedCm,FedCmWithoutWellKnownEnforcement,FedCmAuthz,TrackingProtection3pcd --autoplay-policy=no-user-gesture-required",
             )
         };
 
@@ -1529,6 +1541,750 @@ mod platform {
   }
   setInterval(scanMedia, 1000);
 })();"#;
+
+    const YOUTUBE_ENHANCE_SCRIPT: &str = r#"(() => {
+  if (window !== window.top) return;
+  if (window.__ymYtEnhanceInstalled) return;
+  const host = (window.location.hostname || '').toLowerCase();
+  if (host !== 'www.youtube.com' && host !== 'youtube.com' && host !== 'm.youtube.com') return;
+  window.__ymYtEnhanceInstalled = true;
+
+  const STORAGE_KEY = '__ym_dsp_eq_v1';
+  const OPEN_KEY = '__ym_dsp_open_v1';
+  const CHANNELS = [
+    { key: 'clarity', label: 'Clarity — Độ trong / Treble (6kHz):', def: 100 },
+    { key: 'ambience', label: 'Ambience — Độ vang không gian (Echo):', def: 0 },
+    { key: 'surround', label: 'Surround Sound — Âm thanh vòm 3D (Extrastereo):', def: 10 },
+    { key: 'stereo', label: 'Stereo Motion — Chạy trái-phải 3D (Pulsator):', def: 100 },
+    { key: 'dynamic', label: 'Dynamic Boost — Nén / Tăng độ động (Compressor):', def: 100 },
+    { key: 'bass', label: 'Bass Boost — Tăng dải trầm Sub-Bass (80Hz):', def: 0 }
+  ];
+
+  const PRESETS = [
+    {
+      id: 'event',
+      name: 'Test Loa Sự Kiện (Mặc định)',
+      icon: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z',
+      vals: { clarity: 100, ambience: 0, surround: 10, stereo: 100, dynamic: 100, bass: 0 }
+    },
+    {
+      id: 'bass',
+      name: 'Siêu Trầm Bass Boost',
+      icon: 'M12 3a9 9 0 1 0 9 9 9 9 0 0 0-9-9zm0 14a5 5 0 1 1 5-5 5 5 0 0 1-5 5zm0-7a2 2 0 1 0 2 2 2 2 0 0 0-2-2z',
+      vals: { clarity: 65, ambience: 10, surround: 25, stereo: 35, dynamic: 90, bass: 100 }
+    },
+    {
+      id: 'bolero',
+      name: 'Bolero / Vocal Trong Trẻo',
+      icon: 'M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z',
+      vals: { clarity: 85, ambience: 35, surround: 20, stereo: 15, dynamic: 75, bass: 25 }
+    },
+    {
+      id: 'stage',
+      name: 'Sân Khấu Vòm 3D Rộng',
+      icon: 'M4 6h16v12H4V6zm2 2v8h12V8H6zm2 2h3v4H8v-4zm5 0h3v4h-3v-4z',
+      vals: { clarity: 80, ambience: 55, surround: 100, stereo: 80, dynamic: 85, bass: 40 }
+    },
+    {
+      id: 'flat',
+      name: 'Mặc định phẳng (Flat 0%)',
+      icon: 'M12 5V1L7 6l5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6H4c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z',
+      vals: { clarity: 0, ambience: 0, surround: 0, stereo: 0, dynamic: 0, bass: 0 }
+    }
+  ];
+
+  function loadState() {
+    const state = { enabled: true };
+    for (const ch of CHANNELS) state[ch.key] = ch.def;
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed.enabled === 'boolean') state.enabled = parsed.enabled;
+        for (const ch of CHANNELS) {
+          const val = Number(parsed && parsed[ch.key]);
+          if (Number.isFinite(val)) state[ch.key] = Math.max(0, Math.min(100, Math.round(val)));
+        }
+      }
+    } catch (_) {}
+    return state;
+  }
+
+  function saveState(state) {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+  }
+
+  function isPanelOpen() {
+    try {
+      const val = localStorage.getItem(OPEN_KEY);
+      return val === null ? true : val === '1';
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function setPanelOpen(open) {
+    try { localStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (_) {}
+  }
+
+  const dspState = loadState();
+  let panelOpen = isPanelOpen();
+  const hookedVideos = new WeakSet();
+  let audioCtx = null;
+  let audioNodes = null;
+  const sliderRefs = {};
+  const presetButtons = [];
+
+  function sendDsp() {
+    sendIpc('ym:dsp:' + JSON.stringify(dspState));
+  }
+
+  function applyAudioParams() {
+    if (!audioCtx || !audioNodes) return;
+    const now = audioCtx.currentTime;
+    try {
+      const on = dspState.enabled !== false;
+      const clarityNorm = on ? dspState.clarity / 100 : 0;
+      const ambienceNorm = on ? dspState.ambience / 100 : 0;
+      const surroundNorm = on ? dspState.surround / 100 : 0;
+      const stereoNorm = on ? dspState.stereo / 100 : 0;
+      const dynamicNorm = on ? dspState.dynamic / 100 : 0;
+      const bassNorm = on ? dspState.bass / 100 : 0;
+
+      audioNodes.clarity.gain.setTargetAtTime(clarityNorm * 7.5, now, 0.03);
+      audioNodes.air.gain.setTargetAtTime(clarityNorm * 3.0, now, 0.03);
+      audioNodes.bass.gain.setTargetAtTime(bassNorm * 11.0, now, 0.03);
+      audioNodes.wetGain.gain.setTargetAtTime(ambienceNorm * 0.34, now, 0.03);
+      audioNodes.sideGain.gain.setTargetAtTime(surroundNorm * 0.85, now, 0.03);
+      audioNodes.lfoGain.gain.setTargetAtTime(stereoNorm * 0.92, now, 0.03);
+      audioNodes.comp.threshold.setTargetAtTime(on ? -8 - dynamicNorm * 16 : 0, now, 0.03);
+      audioNodes.comp.ratio.setTargetAtTime(on ? 1 + dynamicNorm * 2.8 : 1, now, 0.03);
+      audioNodes.makeup.gain.setTargetAtTime(on ? 1 + dynamicNorm * 0.32 : 1, now, 0.03);
+    } catch (_) {}
+  }
+
+  function ensureAudioGraph(video) {
+    if (!video || hookedVideos.has(video)) {
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return;
+    }
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      const source = audioCtx.createMediaElementSource(video);
+      hookedVideos.add(video);
+
+      const bass = audioCtx.createBiquadFilter();
+      bass.type = 'lowshelf';
+      bass.frequency.value = 80;
+
+      const clarity = audioCtx.createBiquadFilter();
+      clarity.type = 'peaking';
+      clarity.frequency.value = 6000;
+      clarity.Q.value = 1.05;
+
+      const air = audioCtx.createBiquadFilter();
+      air.type = 'highshelf';
+      air.frequency.value = 11500;
+
+      const comp = audioCtx.createDynamicsCompressor();
+      comp.knee.value = 18;
+      comp.attack.value = 0.006;
+      comp.release.value = 0.18;
+
+      const makeup = audioCtx.createGain();
+      makeup.gain.value = 1.0;
+
+      const panner = audioCtx.createStereoPanner();
+      const lfo = audioCtx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.35;
+      const lfoGain = audioCtx.createGain();
+      lfoGain.gain.value = 0;
+      lfo.connect(lfoGain);
+      lfoGain.connect(panner.pan);
+      lfo.start();
+
+      // True Extrastereo Mid/Side widening: side = 0.5 * (L - R)
+      const splitter = audioCtx.createChannelSplitter(2);
+      const merger = audioCtx.createChannelMerger(2);
+      const halfLeft = audioCtx.createGain();
+      halfLeft.gain.value = 0.5;
+      const negHalfRight = audioCtx.createGain();
+      negHalfRight.gain.value = -0.5;
+      const sideGain = audioCtx.createGain();
+      sideGain.gain.value = 0;
+      const invSide = audioCtx.createGain();
+      invSide.gain.value = -1;
+
+      // Ambience warm room Echo with feedback
+      const delay = audioCtx.createDelay(0.5);
+      delay.delayTime.value = 0.055;
+      const roomTone = audioCtx.createBiquadFilter();
+      roomTone.type = 'lowpass';
+      roomTone.frequency.value = 3600;
+      const echoFb = audioCtx.createGain();
+      echoFb.gain.value = 0.28;
+      const wetGain = audioCtx.createGain();
+      wetGain.gain.value = 0;
+
+      source.connect(bass);
+      bass.connect(clarity);
+      clarity.connect(air);
+      air.connect(comp);
+      comp.connect(makeup);
+      makeup.connect(panner);
+
+      // Direct stereo path
+      panner.connect(audioCtx.destination);
+
+      // Extrastereo path (+side -> L, -side -> R)
+      panner.connect(splitter);
+      splitter.connect(halfLeft, 0);
+      splitter.connect(negHalfRight, 1);
+      halfLeft.connect(sideGain);
+      negHalfRight.connect(sideGain);
+      sideGain.connect(merger, 0, 0);
+      sideGain.connect(invSide);
+      invSide.connect(merger, 0, 1);
+      merger.connect(audioCtx.destination);
+
+      // Ambience Echo path
+      panner.connect(delay);
+      delay.connect(roomTone);
+      roomTone.connect(echoFb);
+      echoFb.connect(delay);
+      roomTone.connect(wetGain);
+      wetGain.connect(audioCtx.destination);
+
+      audioNodes = { bass, clarity, air, comp, makeup, wetGain, sideGain, lfoGain };
+      applyAudioParams();
+    } catch (_) {}
+  }
+
+  function injectStyles() {
+    if (document.getElementById('__ym_yt_enhance_css')) return;
+    const target = document.head || document.documentElement;
+    if (!target) return;
+    const style = document.createElement('style');
+    style.id = '__ym_yt_enhance_css';
+    style.textContent = `
+      #__ym_hdr_actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-right: 10px;
+        flex-shrink: 0;
+      }
+      .ym-hdr-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 32px;
+        padding: 0 13px;
+        border-radius: 999px;
+        font-family: "Roboto", "Segoe UI", Arial, sans-serif;
+        font-size: 13px;
+        font-weight: 600;
+        line-height: 1;
+        white-space: nowrap;
+        cursor: pointer;
+        transition: filter 0.14s ease, transform 0.1s ease, border-color 0.14s ease;
+      }
+      .ym-hdr-btn:hover { filter: brightness(1.12); }
+      .ym-hdr-btn:active { transform: scale(0.97); }
+      .ym-hdr-btn-red {
+        background: linear-gradient(180deg, #ff1e1e 0%, #d80027 100%);
+        color: #ffffff;
+        border: 1px solid rgba(255, 110, 110, 0.35);
+        box-shadow: 0 2px 8px rgba(220, 38, 38, 0.32);
+      }
+      .ym-hdr-btn-dark {
+        background: #1c1c20;
+        color: #f4f4f5;
+        border: 1px solid #35353d;
+      }
+      .ym-hdr-btn-dark.ym-active {
+        background: #271519;
+        border-color: #ef4444;
+        color: #ffffff;
+      }
+      #__ym_dsp_panel {
+        box-sizing: border-box;
+        width: calc(100% - 28px);
+        max-width: 1580px;
+        margin: 10px 14px 16px 14px;
+        padding: 16px 20px 16px 20px;
+        background: #0d0d10;
+        border: 1px solid #26262c;
+        border-radius: 10px;
+        font-family: "Roboto", "Segoe UI", Arial, sans-serif;
+        z-index: 20;
+        position: relative;
+      }
+      #__ym_dsp_panel.ym-hidden {
+        display: none !important;
+      }
+      .ym-dsp-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 14px;
+      }
+      .ym-dsp-title-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        color: #ef4444;
+      }
+      .ym-dsp-title {
+        color: #ef4444;
+        font-size: 14.5px;
+        font-weight: 800;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+      }
+      .ym-dsp-toggle-lbl {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: #f4f4f5;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        user-select: none;
+      }
+      .ym-dsp-toggle-lbl input {
+        width: 16px;
+        height: 16px;
+        accent-color: #ef4444;
+        cursor: pointer;
+      }
+      .ym-dsp-presets {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 14px;
+      }
+      .ym-dsp-presets-lbl {
+        color: #a1a1aa;
+        font-size: 12.5px;
+        font-weight: 600;
+        margin-right: 4px;
+      }
+      .ym-dsp-preset-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: #18181d;
+        color: #e4e4e7;
+        border: 1px solid #2c2c34;
+        border-radius: 6px;
+        padding: 7px 13px;
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+      }
+      .ym-dsp-preset-btn:hover {
+        background: #222229;
+        border-color: #464652;
+      }
+      .ym-dsp-preset-btn.ym-preset-active {
+        background: #271317;
+        border-color: #ef4444;
+        color: #ffffff;
+      }
+      .ym-dsp-rows {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .ym-dsp-row {
+        display: grid;
+        grid-template-columns: minmax(345px, max-content) 1fr 48px;
+        align-items: center;
+        gap: 14px;
+        background: #141418;
+        border: 1px solid #23232a;
+        border-radius: 6px;
+        padding: 9px 14px;
+      }
+      @media (max-width: 760px) {
+        .ym-dsp-row {
+          grid-template-columns: 1fr 48px;
+          gap: 8px;
+        }
+        .ym-dsp-row-slider {
+          grid-column: 1 / 2;
+        }
+      }
+      .ym-dsp-row-label {
+        color: #e4e4e7;
+        font-size: 12.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ym-dsp-slider {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 100%;
+        height: 6px;
+        border-radius: 3px;
+        outline: none;
+        cursor: pointer;
+      }
+      .ym-dsp-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 14px;
+        height: 16px;
+        border-radius: 3px;
+        background: #ef4444;
+        border: 1px solid #fca5a5;
+        box-shadow: 0 0 4px rgba(239, 68, 68, 0.55);
+        cursor: pointer;
+      }
+      .ym-dsp-val {
+        color: #ef4444;
+        font-size: 12.5px;
+        font-weight: 700;
+        text-align: right;
+      }
+      .ym-dsp-val.ym-muted {
+        color: #71717a;
+      }
+      .ym-dsp-tip {
+        margin-top: 12px;
+        color: #9ca3af;
+        font-size: 12px;
+      }
+    `;
+    target.appendChild(style);
+  }
+
+  function makeSvg(paths, size = '14') {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', size);
+    svg.setAttribute('height', size);
+    svg.style.flexShrink = '0';
+    for (const d of paths) {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      p.setAttribute('fill', 'currentColor');
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    }
+    return svg;
+  }
+
+  function sendIpc(msg) {
+    try {
+      if (window.ipc && typeof window.ipc.postMessage === 'function') {
+        window.ipc.postMessage(msg);
+      }
+    } catch (_) {}
+  }
+
+  function updateEqBtnStyle(btn) {
+    if (!btn) return;
+    if (panelOpen) btn.classList.add('ym-active');
+    else btn.classList.remove('ym-active');
+  }
+
+  function syncSliderBackground(input, val, enabled) {
+    const fill = enabled ? '#e11d48' : '#52525b';
+    input.style.background =
+      'linear-gradient(to right, ' + fill + ' 0%, ' + fill + ' ' + val + '%, #27272e ' + val + '%, #27272e 100%)';
+  }
+
+  function syncPanelUi() {
+    const on = dspState.enabled !== false;
+    for (const ch of CHANNELS) {
+      const ref = sliderRefs[ch.key];
+      if (!ref) continue;
+      const val = dspState[ch.key];
+      ref.slider.value = String(val);
+      ref.readout.textContent = val + '%';
+      if (on) ref.readout.classList.remove('ym-muted');
+      else ref.readout.classList.add('ym-muted');
+      syncSliderBackground(ref.slider, val, on);
+    }
+    for (const item of presetButtons) {
+      const matches = CHANNELS.every((ch) => dspState[ch.key] === item.preset.vals[ch.key]);
+      if (matches) item.btn.classList.add('ym-preset-active');
+      else item.btn.classList.remove('ym-preset-active');
+    }
+  }
+
+  function commitDspChange() {
+    saveState(dspState);
+    sendDsp();
+    const video = document.querySelector('#movie_player video') || document.querySelector('video');
+    if (video) ensureAudioGraph(video);
+    applyAudioParams();
+  }
+
+  function buildPanel() {
+    let panel = document.getElementById('__ym_dsp_panel');
+    if (panel) return panel;
+    panel = document.createElement('div');
+    panel.id = '__ym_dsp_panel';
+    if (!panelOpen) panel.classList.add('ym-hidden');
+
+    const header = document.createElement('div');
+    header.className = 'ym-dsp-header';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'ym-dsp-title-wrap';
+    titleWrap.appendChild(makeSvg([
+      'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z'
+    ], '18'));
+    const title = document.createElement('div');
+    title.className = 'ym-dsp-title';
+    title.textContent = 'BỘ TỰ CHỈNH HIỆU ỨNG ÂM THANH DSP (FFMPEG REAL-TIME & EXPORT)';
+    titleWrap.appendChild(title);
+
+    const toggleLbl = document.createElement('label');
+    toggleLbl.className = 'ym-dsp-toggle-lbl';
+    const toggleBox = document.createElement('input');
+    toggleBox.type = 'checkbox';
+    toggleBox.checked = dspState.enabled !== false;
+    toggleBox.addEventListener('change', () => {
+      dspState.enabled = Boolean(toggleBox.checked);
+      syncPanelUi();
+      commitDspChange();
+    });
+    const toggleTxt = document.createElement('span');
+    toggleTxt.textContent = 'Kích hoạt bộ lọc DSP';
+    toggleLbl.appendChild(toggleBox);
+    toggleLbl.appendChild(toggleTxt);
+
+    header.appendChild(titleWrap);
+    header.appendChild(toggleLbl);
+    panel.appendChild(header);
+
+    const presetRow = document.createElement('div');
+    presetRow.className = 'ym-dsp-presets';
+    const presetLbl = document.createElement('span');
+    presetLbl.className = 'ym-dsp-presets-lbl';
+    presetLbl.textContent = 'Cấu hình mẫu (Presets):';
+    presetRow.appendChild(presetLbl);
+
+    presetButtons.length = 0;
+    for (const preset of PRESETS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ym-dsp-preset-btn';
+      btn.appendChild(makeSvg([preset.icon], '13'));
+      const btnSpan = document.createElement('span');
+      btnSpan.textContent = preset.name;
+      btn.appendChild(btnSpan);
+      btn.addEventListener('click', () => {
+        dspState.enabled = true;
+        toggleBox.checked = true;
+        for (const ch of CHANNELS) {
+          dspState[ch.key] = preset.vals[ch.key];
+        }
+        syncPanelUi();
+        commitDspChange();
+      });
+      presetButtons.push({ btn, preset });
+      presetRow.appendChild(btn);
+    }
+    panel.appendChild(presetRow);
+
+    const rows = document.createElement('div');
+    rows.className = 'ym-dsp-rows';
+
+    for (const ch of CHANNELS) {
+      const row = document.createElement('div');
+      row.className = 'ym-dsp-row';
+
+      const lbl = document.createElement('div');
+      lbl.className = 'ym-dsp-row-label';
+      lbl.textContent = ch.label;
+      lbl.title = ch.label;
+
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0';
+      slider.max = '100';
+      slider.value = String(dspState[ch.key]);
+      slider.className = 'ym-dsp-slider ym-dsp-row-slider';
+
+      const readout = document.createElement('div');
+      readout.className = 'ym-dsp-val';
+
+      slider.addEventListener('input', () => {
+        const val = Math.max(0, Math.min(100, Number(slider.value) || 0));
+        dspState[ch.key] = val;
+        syncPanelUi();
+        commitDspChange();
+      });
+
+      sliderRefs[ch.key] = { slider, readout };
+      row.appendChild(lbl);
+      row.appendChild(slider);
+      row.appendChild(readout);
+      rows.appendChild(row);
+    }
+
+    panel.appendChild(rows);
+
+    const tip = document.createElement('div');
+    tip.className = 'ym-dsp-tip';
+    tip.textContent = 'Mẹo: Kéo thanh trượt hoặc chọn Preset để cập nhật hiệu ứng EQ ngay lập tức và tự động áp dụng khi tải về.';
+    panel.appendChild(tip);
+
+    syncPanelUi();
+    return panel;
+  }
+
+  function ensureHeaderButtons() {
+    const end =
+      document.querySelector('ytd-masthead #end') ||
+      document.querySelector('header.ytmusic-nav-bar .right-content') ||
+      document.querySelector('#masthead-container #end');
+    if (!end) return;
+
+    let wrap = document.getElementById('__ym_hdr_actions');
+    if (!wrap) {
+      wrap = document.createElement('div');
+      wrap.id = '__ym_hdr_actions';
+
+      const captureBtn = document.createElement('button');
+      captureBtn.type = 'button';
+      captureBtn.className = 'ym-hdr-btn ym-hdr-btn-red';
+      captureBtn.appendChild(makeSvg([
+        'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z'
+      ]));
+      const capSpan = document.createElement('span');
+      capSpan.textContent = 'Bắt link';
+      captureBtn.appendChild(capSpan);
+      captureBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (window.__ymScanMedia) window.__ymScanMedia();
+        sendIpc('ym:capture_link');
+      });
+
+      const newBtn = document.createElement('button');
+      newBtn.type = 'button';
+      newBtn.className = 'ym-hdr-btn ym-hdr-btn-dark';
+      newBtn.textContent = '+ Tạo tải';
+      newBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        sendIpc('ym:new_download');
+      });
+
+      const eqBtn = document.createElement('button');
+      eqBtn.id = '__ym_dsp_toggle_btn';
+      eqBtn.type = 'button';
+      eqBtn.className = 'ym-hdr-btn ym-hdr-btn-dark';
+      eqBtn.appendChild(makeSvg([
+        'M4 10h4v4H4v-4zm0-6h4v4H4V4zm0 12h4v4H4v-4zm6-6h4v4h-4v-4zm0-6h4v4h-4V4zm0 12h4v4h-4v-4zm6-6h4v4h-4v-4zm0-6h4v4h-4V4zm0 12h4v4h-4v-4z'
+      ]));
+      const eqSpan = document.createElement('span');
+      eqSpan.textContent = 'DSP EQ';
+      eqBtn.appendChild(eqSpan);
+      updateEqBtnStyle(eqBtn);
+      eqBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        panelOpen = !panelOpen;
+        setPanelOpen(panelOpen);
+        updateEqBtnStyle(eqBtn);
+        const panel = document.getElementById('__ym_dsp_panel') || buildPanel();
+        if (panelOpen) panel.classList.remove('ym-hidden');
+        else panel.classList.add('ym-hidden');
+        ensurePanelMounted();
+      });
+
+      wrap.appendChild(captureBtn);
+      wrap.appendChild(newBtn);
+      wrap.appendChild(eqBtn);
+    }
+
+    if (wrap.parentElement !== end) {
+      const buttons = end.querySelector('#buttons');
+      if (buttons && buttons.parentElement === end) {
+        end.insertBefore(wrap, buttons);
+      } else {
+        end.insertBefore(wrap, end.firstChild);
+      }
+    }
+  }
+
+  function ensurePanelMounted() {
+    const panel = buildPanel();
+    const isWatch = window.location.pathname.startsWith('/watch');
+    let anchorParent = null;
+    let anchorBefore = null;
+
+    if (isWatch) {
+      const below = document.querySelector('ytd-watch-flexy #below');
+      if (below && below.parentElement) {
+        anchorParent = below.parentElement;
+        anchorBefore = below;
+      }
+    }
+    if (!anchorParent) {
+      const browseContents =
+        document.querySelector('ytd-browse:not([hidden]) ytd-rich-grid-renderer #contents') ||
+        document.querySelector('ytd-search:not([hidden]) #primary #contents') ||
+        document.querySelector('ytd-browse:not([hidden]) #primary #contents');
+      if (browseContents && browseContents.parentElement) {
+        anchorParent = browseContents.parentElement;
+        anchorBefore = browseContents;
+      }
+    }
+
+    if (anchorParent) {
+      if (panel.parentElement !== anchorParent || panel.nextElementSibling !== anchorBefore) {
+        anchorParent.insertBefore(panel, anchorBefore);
+      }
+    }
+  }
+
+  function tickEnhance() {
+    injectStyles();
+    ensureHeaderButtons();
+    ensurePanelMounted();
+    const video = document.querySelector('#movie_player video') || document.querySelector('video');
+    if (video && !video.paused && !hookedVideos.has(video)) {
+      ensureAudioGraph(video);
+    }
+  }
+
+  document.addEventListener('play', (ev) => {
+    const target = ev && ev.target;
+    if (target && target.tagName === 'VIDEO') {
+      ensureAudioGraph(target);
+    }
+  }, true);
+  window.addEventListener('yt-navigate-finish', () => setTimeout(tickEnhance, 150));
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(tickEnhance, 200), { once: true });
+  } else {
+    setTimeout(tickEnhance, 200);
+  }
+  sendDsp();
+  setInterval(tickEnhance, 900);
+})();"#;
 }
 
 pub struct BrowserHost {
@@ -1821,7 +2577,10 @@ impl BrowserHost {
                 platform::load_url(&url);
                 Some(url)
             }
-            BrowserEvent::AdBlocked => None,
+            BrowserEvent::AdBlocked
+            | BrowserEvent::CaptureLinkRequested
+            | BrowserEvent::NewDownloadRequested
+            | BrowserEvent::DspChanged(_) => None,
             BrowserEvent::MediaDetected(streams) => {
                 self.detected_media = streams.first().cloned();
                 self.detected_streams = streams;

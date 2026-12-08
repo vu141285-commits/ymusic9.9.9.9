@@ -214,7 +214,7 @@ pub(crate) fn dsp_to_tone(dsp: DspSettings) -> Tone {
     Tone {
         eq_db,
         bass_db: (bass * 11.0).clamp(GAIN_RANGE.0, GAIN_RANGE.1),
-        virtualizer: (1.0 + surround * 0.70 + ambience * 0.25 + stereo * 0.05)
+        virtualizer: (1.0 + surround * 0.70 + ambience * 0.25)
             .clamp(VIRTUALIZER_RANGE.0, VIRTUALIZER_RANGE.1),
         preamp_db: (dynamic * 5.0).clamp(GAIN_RANGE.0, GAIN_RANGE.1),
         stereo_motion: stereo.clamp(0.0, 1.0),

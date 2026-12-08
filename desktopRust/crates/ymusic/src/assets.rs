@@ -47,6 +47,11 @@ pub const COPILOT_ICON: &str = "brand/copilot.svg";
 
 const COPILOT_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M7.5 6C4.5 6 2 8.7 2 12s2.5 6 5.5 6c2 0 3.7-1.1 4.5-2.8.8 1.7 2.5 2.8 4.5 2.8 3 0 5.5-2.7 5.5-6s-2.5-6-5.5-6c-2 0-3.7 1.1-4.5 2.8C11.2 7.1 9.5 6 7.5 6Zm0 3c1.4 0 2.5 1.3 2.5 3s-1.1 3-2.5 3S5 13.7 5 12s1.1-3 2.5-3Zm9 0c1.4 0 2.5 1.3 2.5 3s-1.1 3-2.5 3S14 13.7 14 12s1.1-3 2.5-3Z"/></svg>"#;
 
+/// Monochrome Pinterest P mark, tinted by its text color.
+pub const PINTEREST_ICON: &str = "brand/pinterest.svg";
+
+const PINTEREST_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2C6.48 2 2 6.48 2 12c0 4.24 2.65 7.86 6.39 9.29-.09-.79-.17-2 .04-2.86.18-.78 1.18-5.02 1.18-5.02s-.3-.6-.3-1.49c0-1.4.81-2.44 1.82-2.44.86 0 1.27.64 1.27 1.41 0 .86-.55 2.15-.83 3.34-.24 1 .5 1.81 1.48 1.81 1.78 0 3.15-1.88 3.15-4.59 0-2.4-1.72-4.08-4.18-4.08-2.85 0-4.52 2.14-4.52 4.35 0 .86.33 1.78.75 2.28.08.1.09.19.07.29-.08.32-.25 1-.28 1.14-.04.18-.15.22-.34.13-1.25-.58-2.03-2.41-2.03-3.88 0-3.16 2.3-6.06 6.62-6.06 3.48 0 6.18 2.48 6.18 5.79 0 3.46-2.18 6.24-5.21 6.24-1.02 0-1.97-.53-2.3-1.15l-.63 2.39c-.23.87-.84 1.97-1.25 2.64.94.29 1.94.45 2.98.45 5.52 0 10-4.48 10-10S17.52 2 12 2Z"/></svg>"#;
+
 /// Monochrome YouTube Music disc mark, tinted by its text color.
 pub const YTMUSIC_WEB_ICON: &str = "brand/ytmusic-web.svg";
 
@@ -69,6 +74,11 @@ const CHROME_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 
 /// Full-color Google Chrome wheel mark (48x48 viewBox).
 const CHROME_COLOR_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48"><circle cx="24" cy="24" r="22" fill="#FFFFFF"/><path fill="#EA4335" d="M5.542 12.029A22 22 0 0 1 43.596 14H24a10 10 0 0 0-8.66 15L5.542 12.029Z"/><path fill="#FBBC05" d="M43.596 14A22 22 0 0 1 22.862 45.971L32.66 29A10 10 0 0 0 24 14h19.596Z"/><path fill="#34A853" d="M22.862 45.971A22 22 0 0 1 5.542 12.029L15.34 29a10 10 0 0 0 17.32 0L22.862 45.971Z"/><circle cx="24" cy="24" r="10.2" fill="#FFFFFF"/><circle cx="24" cy="24" r="7.8" fill="#4285F4"/></svg>"##;
+
+/// Monochrome AdGuard shield mark, tinted by its text color.
+pub const ADGUARD_ICON: &str = "brand/adguard.svg";
+
+const ADGUARD_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2L4 5.2v5.9c0 5.1 3.4 9.8 8 10.9 4.6-1.1 8-5.8 8-10.9V5.2L12 2Zm-1.1 13.4L7.4 12l1.4-1.4 2.1 2.1 4.4-4.4 1.4 1.4-5.8 5.7Z"/></svg>"#;
 
 /// The JVM cookie guide's pointer (its `drawCursor` path), with the tip 5 across and 1 down in its 20 box.
 pub const GUIDE_CURSOR_ICON: &str = "guide/cursor.svg";
@@ -422,6 +432,9 @@ impl AssetSource for AppAssets {
         if path == COPILOT_ICON {
             return Ok(Some(Cow::Borrowed(COPILOT_SVG)));
         }
+        if path == PINTEREST_ICON {
+            return Ok(Some(Cow::Borrowed(PINTEREST_SVG)));
+        }
         if path == YTMUSIC_WEB_ICON {
             return Ok(Some(Cow::Borrowed(YTMUSIC_WEB_SVG)));
         }
@@ -433,6 +446,9 @@ impl AssetSource for AppAssets {
         }
         if path == CHROME_ICON {
             return Ok(Some(Cow::Borrowed(CHROME_SVG)));
+        }
+        if path == ADGUARD_ICON {
+            return Ok(Some(Cow::Borrowed(ADGUARD_SVG)));
         }
         if path == GUIDE_CURSOR_ICON {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/guide-cursor.svg"))));

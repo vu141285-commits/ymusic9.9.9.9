@@ -25,7 +25,10 @@ use crate::a11y::FocusList;
 use crate::account::AccountController;
 use crate::action_icon::action_icon;
 use crate::assets::MaterialIcon;
-use crate::downloads::{download_dsp_enabled, download_folder, load_browser_dsp, offline_ids, pick_download_folder, set_download_dsp_enabled_async, usable_download_folder};
+use crate::downloads::{
+    download_dsp_enabled, download_folder, load_browser_dsp, offline_ids, pick_download_folder,
+    set_download_dsp_enabled_async, usable_download_folder,
+};
 use crate::downloads_view::{Playability, playability};
 use crate::elevated_dialog::{self, body_max_height, button_bar, chrome, scroll_shadows, text_button, title_bar};
 use crate::graph::{AppGraph, on_core};
@@ -134,6 +137,7 @@ pub struct DownloadPicker {
     already_downloaded: bool,
     /// Also keep these picks as the Quick download preset; unticked on every open, by design.
     save_as_quick: bool,
+    /// Bake active 6-channel DSP EQ sliders into downloaded audio.
     bake_dsp: bool,
     dsp_summary: String,
     /// The `audioTrack.id` to download; none = the default track (or a video without dubs).
@@ -1226,14 +1230,32 @@ impl DownloadPicker {
     }
 
     fn bake_dsp_toggle(&self, cx: &mut Context<Self>) -> Div {
-        if !self.service.ffmpeg_available() { return div(); }
+        if !self.service.ffmpeg_available() {
+            return div();
+        }
         let vi = ym_i18n::current_locale().starts_with("vi");
-        let label = if vi { "Tải về kèm âm thanh DSP 6 kênh" } else { "Apply 6-channel DSP EQ when downloading" };
-        v_flex().pt(px(6.)).gap(px(2.))
-            .child(Checkbox::new("bake-dsp-download").checked(self.bake_dsp).label(label).on_click(cx.listener(|picker, checked: &bool, _, cx| {
-                picker.bake_dsp = *checked; set_download_dsp_enabled_async(*checked, cx); cx.notify();
-            })))
-            .child(div().pl(px(24.)).text_size(px(11.5)).text_color(cx.theme().muted_foreground).child(self.dsp_summary.clone()))
+        let label = if vi {
+            "Tải về kèm âm thanh DSP 6 kênh"
+        } else {
+            "Apply 6-channel DSP EQ when downloading"
+        };
+        v_flex()
+            .pt(px(6.))
+            .gap(px(2.))
+            .child(Checkbox::new("bake-dsp-download").checked(self.bake_dsp).label(label).on_click(
+                cx.listener(|picker, checked: &bool, _, cx| {
+                    picker.bake_dsp = *checked;
+                    set_download_dsp_enabled_async(*checked, cx);
+                    cx.notify();
+                }),
+            ))
+            .child(
+                div()
+                    .pl(px(24.))
+                    .text_size(px(11.5))
+                    .text_color(cx.theme().muted_foreground)
+                    .child(self.dsp_summary.clone()),
+            )
     }
 
     fn live_message(cx: &App) -> Div {
@@ -1281,9 +1303,11 @@ impl DownloadPicker {
             Phase::Loading => {
                 div().py(px(24.)).text_size(px(14.)).text_color(theme.muted_foreground).child(t(Str::DownloadLoading))
             }
-            Phase::Ready(_) => {
-                v_flex().w_full().child(self.track_rows(cx)).child(div().pt(px(8.)).child(self.save_as_quick(cx))).child(self.bake_dsp_toggle(cx))
-            }
+            Phase::Ready(_) => v_flex()
+                .w_full()
+                .child(self.track_rows(cx))
+                .child(div().pt(px(8.)).child(self.save_as_quick(cx)))
+                .child(self.bake_dsp_toggle(cx)),
         };
         let ready = self.ready(cx);
         let buttons = h_flex()

@@ -25,6 +25,7 @@ pub struct Tone {
     pub virtualizer: f32,
     /// Level trim on top of the automatic loudness pre-gain, -12..=12 dB.
     pub preamp_db: f32,
+    /// L-R stereo motion pan sweep amount, 0..=1.
     pub stereo_motion: f32,
 }
 

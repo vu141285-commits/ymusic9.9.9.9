@@ -14,7 +14,8 @@ use ym_i18n::{Str, t};
 use crate::a11y::FocusList;
 use crate::browser_view::DetectedMediaKind;
 use crate::downloads::{
-    BrowserMediaRequest, StreamProbeResult, download_browser_media, download_dsp_enabled, load_browser_dsp, probe_browser_stream, set_download_dsp_enabled_async, usable_download_folder,
+    BrowserMediaRequest, StreamProbeResult, download_browser_media, download_dsp_enabled, load_browser_dsp,
+    probe_browser_stream, set_download_dsp_enabled_async, usable_download_folder,
 };
 use crate::elevated_dialog::{DEFAULT_WIDTH, ROW_HORIZONTAL, button_bar, chrome, scroll_body, text_button, title_bar};
 use crate::graph::AppGraph;
@@ -120,7 +121,9 @@ impl BrowserStreamPicker {
             }
         });
         let settings = &cx.global::<AppGraph>().settings;
-        let (bake_dsp, dsp_summary, ffmpeg_ok) = (download_dsp_enabled(settings.as_ref()), load_browser_dsp(settings.as_ref()).summary(), ym_ffmpeg::find_binary().is_some());
+        let bake_dsp = download_dsp_enabled(settings.as_ref());
+        let dsp_summary = load_browser_dsp(settings.as_ref()).summary();
+        let ffmpeg_ok = ym_ffmpeg::find_binary().is_some();
         let scroll = ScrollHandle::new();
         let mut picker = Self {
             streams,
@@ -448,12 +451,33 @@ impl Render for BrowserStreamPicker {
                     .child(Input::new(&self.manual_url).text_size(px(13.))),
             )
             .when(self.ffmpeg_ok, |col| {
-                let lbl = if vi { "Tải về kèm âm thanh DSP 6 kênh" } else { "Apply 6-channel DSP EQ when downloading" };
-                col.child(v_flex().w_full().gap(px(2.))
-                    .child(Checkbox::new("browser-bake-dsp").checked(self.bake_dsp).label(lbl).on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.bake_dsp = *checked; set_download_dsp_enabled_async(*checked, cx); cx.notify();
-                    })))
-                    .child(div().pl(px(24.)).text_xs().text_color(theme.muted_foreground).child(self.dsp_summary.clone())))
+                let dsp_label = if vi {
+                    "Tải về kèm âm thanh DSP 6 kênh"
+                } else {
+                    "Apply 6-channel DSP EQ when downloading"
+                };
+                col.child(
+                    v_flex()
+                        .w_full()
+                        .gap(px(2.))
+                        .child(
+                            Checkbox::new("browser-bake-dsp")
+                                .checked(self.bake_dsp)
+                                .label(dsp_label)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.bake_dsp = *checked;
+                                    set_download_dsp_enabled_async(*checked, cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            div()
+                                .pl(px(24.))
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(self.dsp_summary.clone()),
+                        ),
+                )
             });
 
         let cancel_btn = self.focus.button(
