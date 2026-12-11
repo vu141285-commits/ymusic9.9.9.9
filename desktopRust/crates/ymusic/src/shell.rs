@@ -2209,6 +2209,27 @@ impl Shell {
             graph.tokio.spawn_blocking(move || crate::downloads::save_browser_dsp(settings.as_ref(), dsp, &log));
             return;
         }
+        if let BrowserEvent::RecordingFinished(ref outcome) = event {
+            let vi = ym_i18n::current_locale().starts_with("vi");
+            let msg = match outcome {
+                Ok(path) => {
+                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("video.webm");
+                    if vi {
+                        format!("FetchV: Đã lưu video {name}")
+                    } else {
+                        format!("FetchV: Saved recording {name}")
+                    }
+                }
+                Err(err) => {
+                    if vi {
+                        format!("FetchV: Ghi hình thất bại ({err})")
+                    } else {
+                        format!("FetchV: Recording failed ({err})")
+                    }
+                }
+            };
+            window.push_notification(msg, cx);
+        }
         if let BrowserEvent::NewWindow(ref popup_url) = event
             && !popup_url.trim().is_empty()
         {
@@ -2360,6 +2381,58 @@ impl Shell {
         cx.notify();
     }
 
+    fn fetchv_blob_hook(&self, cx: &Context<Self>) -> crate::browser_download_dialog::FetchvBlobHook {
+        let shell = cx.entity().downgrade();
+        crate::browser_download_dialog::FetchvBlobHook {
+            can_record: self.browser.can_record_blob(),
+            is_recording: self.browser.is_recording(),
+            on_toggle: std::sync::Arc::new(move |window, cx| {
+                let _ = shell.update(cx, |shell, cx| shell.toggle_fetchv_recording(window, cx));
+            }),
+        }
+    }
+
+    fn toggle_fetchv_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let vi = ym_i18n::current_locale().starts_with("vi");
+        if self.browser.is_recording() {
+            self.browser.stop_recording();
+            window.push_notification(
+                if vi {
+                    "FetchV: Đang hoàn tất và lưu video..."
+                } else {
+                    "FetchV: Finishing and saving recording..."
+                },
+                cx,
+            );
+            cx.notify();
+            return;
+        }
+        let stem = clean_browser_media_title(self.browser.title(), "fetchv-video");
+        let folder = crate::downloads::usable_download_folder(window, cx);
+        let shell = cx.entity().downgrade();
+        window
+            .spawn(cx, async move |cx| {
+                let Some(folder) = folder.await else {
+                    return;
+                };
+                let _ = cx.update(|window, cx| {
+                    let _ = shell.update(cx, |shell, cx| {
+                        shell.browser.start_recording(folder, stem);
+                        window.push_notification(
+                            if vi {
+                                "FetchV: Đang ghi video đang phát — nhấn lại REC để lưu"
+                            } else {
+                                "FetchV: Recording playing video — click REC again to save"
+                            },
+                            cx,
+                        );
+                        cx.notify();
+                    });
+                });
+            })
+            .detach();
+    }
+
     fn open_new_download_dialog_from_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.probe_media();
         let current_url = unwrap_google_redirect(self.browser.url());
@@ -2391,10 +2464,12 @@ impl Shell {
             .first()
             .map(|s| s.title.clone())
             .unwrap_or_else(|| clean_browser_media_title(&browser_title, "video"));
-        crate::browser_download_dialog::BrowserStreamPicker::open(
+        let blob_hook = Some(self.fetchv_blob_hook(cx));
+        crate::browser_download_dialog::BrowserStreamPicker::open_with_fetchv(
             non_yt_streams,
             default_title,
             referer,
+            blob_hook,
             window,
             cx,
         );
@@ -2454,10 +2529,12 @@ impl Shell {
                 .first()
                 .map(|s| s.title.clone())
                 .unwrap_or_else(|| clean_browser_media_title(&browser_title, "video"));
-            crate::browser_download_dialog::BrowserStreamPicker::open(
+            let blob_hook = Some(self.fetchv_blob_hook(cx));
+            crate::browser_download_dialog::BrowserStreamPicker::open_with_fetchv(
                 non_yt_streams,
                 default_title,
                 referer,
+                blob_hook,
                 window,
                 cx,
             );
@@ -2553,10 +2630,12 @@ impl Shell {
         self.browser.probe_media();
         let referer = (!current_url.is_empty()).then_some(current_url);
         let default_title = clean_browser_media_title(&browser_title, "video");
-        crate::browser_download_dialog::BrowserStreamPicker::open(
+        let blob_hook = Some(self.fetchv_blob_hook(cx));
+        crate::browser_download_dialog::BrowserStreamPicker::open_with_fetchv(
             Vec::new(),
             default_title,
             referer,
+            blob_hook,
             window,
             cx,
         );
@@ -3453,6 +3532,91 @@ impl Shell {
                 if can_download { btn.primary() } else { btn.outline() }
             };
 
+            let fetchv_recording = self.browser.is_recording();
+            let fetchv_blob_ready = self.browser.can_record_blob();
+            let fetchv_active = fetchv_recording || stream_count > 0 || fetchv_blob_ready;
+            let fetchv_btn = if fetchv_recording {
+                let secs = self.browser.recording_secs();
+                let mb = self.browser.recording_bytes() as f64 / (1024.0 * 1024.0);
+                let rec_label: SharedString = format!("REC · {:02}:{:02}", secs / 60, secs % 60).into();
+                let rec_tip: SharedString = if vi {
+                    format!("FetchV đang ghi video ({mb:.1} MB) — nhấn để dừng và lưu")
+                } else {
+                    format!("FetchV recording ({mb:.1} MB) — click to stop and save")
+                }
+                .into();
+                Button::new("wv-fetchv")
+                    .danger()
+                    .small()
+                    .rounded(ButtonRounded::Size(px(999.)))
+                    .tooltip(rec_tip.clone())
+                    .accessibility_label(rec_tip)
+                    .icon(Icon::empty().path(crate::assets::FETCHV_ICON))
+                    .label(rec_label)
+                    .on_click(cx.listener(|shell, _, window, cx| {
+                        shell.toggle_fetchv_recording(window, cx);
+                    }))
+                    .into_any_element()
+            } else {
+                let fv_label: SharedString = if stream_count > 0 {
+                    format!("FetchV · {stream_count}")
+                } else {
+                    "FetchV".to_owned()
+                }
+                .into();
+                let fv_tip: SharedString = if stream_count > 0 {
+                    if vi {
+                        format!("FetchV phát hiện {stream_count} luồng HLS/DASH/MP4 — nhấn để tải hoặc ghi hình")
+                    } else {
+                        format!("FetchV captured {stream_count} streams — click to download or record")
+                    }
+                } else if fetchv_blob_ready {
+                    if vi {
+                        "FetchV: Trang đang phát video Blob/MSE — nhấn để ghi hình hoặc tải".to_owned()
+                    } else {
+                        "FetchV: Blob/MSE video detected — click to record or download".to_owned()
+                    }
+                } else if vi {
+                    "FetchV: Bắt luồng M3U8 / HLS / MP4 & ghi video Blob".to_owned()
+                } else {
+                    "FetchV: Sniff M3U8 / HLS / MP4 streams & record Blob video".to_owned()
+                }
+                .into();
+                let fv_icon = Icon::empty().path(crate::assets::FETCHV_ICON).size(px(14.));
+                let fv_icon = if fetchv_active {
+                    fv_icon.text_color(rgb(0x3B82F6))
+                } else {
+                    fv_icon.text_color(theme.muted_foreground)
+                };
+                Button::new("wv-fetchv")
+                    .outline()
+                    .small()
+                    .rounded(ButtonRounded::Size(px(999.)))
+                    .tooltip(fv_tip.clone())
+                    .accessibility_label(fv_tip)
+                    .on_click(cx.listener(|shell, _, window, cx| {
+                        shell.open_new_download_dialog_from_browser(window, cx);
+                    }))
+                    .child(
+                        h_flex()
+                            .gap(px(4.))
+                            .items_center()
+                            .child(fv_icon)
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_medium()
+                                    .text_color(if fetchv_active {
+                                        theme.foreground
+                                    } else {
+                                        theme.muted_foreground
+                                    })
+                                    .child(fv_label),
+                            ),
+                    )
+                    .into_any_element()
+            };
+
             let adguard_active = self.browser.adblock_enabled();
             let blocked_total = self.browser.blocked_count();
             let adblock_label: SharedString = if !adguard_active {
@@ -3612,6 +3776,7 @@ impl Shell {
                 .items_center()
                 .flex_shrink_0()
                 .child(dl_btn)
+                .child(fetchv_btn)
                 .when(is_yt, |bar| {
                     bar.child(
                         Button::new("wv-open-ymusic")

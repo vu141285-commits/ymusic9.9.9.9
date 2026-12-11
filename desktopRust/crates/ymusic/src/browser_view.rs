@@ -70,6 +70,9 @@ pub enum BrowserEvent {
     NewDownloadRequested,
     DspChanged(ym_download::DspSettings),
     MediaDetected(Vec<DetectedMedia>),
+    BlobAvailabilityChanged(bool),
+    RecordingTick { elapsed_secs: u64, bytes: u64 },
+    RecordingFinished(Result<PathBuf, String>),
     CookiesCaptured(Vec<ym_signin::SessionCookie>),
 }
 
@@ -122,6 +125,34 @@ mod platform {
         webview: WebView,
         _context: WebContext,
         sender: UnboundedSender<BrowserEvent>,
+    }
+
+    struct PendingRecordingTarget {
+        folder: PathBuf,
+        stem: String,
+    }
+
+    struct ActiveRecording {
+        tmp_path: PathBuf,
+        dest_path: PathBuf,
+        file: std::io::BufWriter<std::fs::File>,
+        bytes_written: u64,
+        started_at: std::time::Instant,
+    }
+
+    static RECORDING_TARGET: Mutex<Option<PendingRecordingTarget>> = Mutex::new(None);
+    static ACTIVE_RECORDING: Mutex<Option<ActiveRecording>> = Mutex::new(None);
+
+    pub(super) fn set_recording_target(folder: PathBuf, stem: String) {
+        if let Ok(mut slot) = RECORDING_TARGET.lock() {
+            *slot = Some(PendingRecordingTarget { folder, stem });
+        }
+        if let Ok(mut active) = ACTIVE_RECORDING.lock()
+            && let Some(prev) = active.take()
+        {
+            drop(prev.file);
+            let _ = std::fs::remove_file(&prev.tmp_path);
+        }
     }
 
     pub(super) struct PendingInit {
@@ -642,6 +673,93 @@ mod platform {
                     let _ = ipc_ev.unbounded_send(BrowserEvent::CaptureLinkRequested);
                 } else if body == "ym:new_download" {
                     let _ = ipc_ev.unbounded_send(BrowserEvent::NewDownloadRequested);
+                } else if body == "fvblob:1" || body == "fvblob:0" {
+                    let _ = ipc_ev.unbounded_send(BrowserEvent::BlobAvailabilityChanged(body == "fvblob:1"));
+                } else if let Some(ext) = body.strip_prefix("fvrec:start:") {
+                    let ext_clean = if ext.eq_ignore_ascii_case("mp4") { "mp4" } else { "webm" };
+                    let target = RECORDING_TARGET.lock().ok().and_then(|mut slot| slot.take());
+                    if let Some(target) = target {
+                        let base_stem = if target.stem.trim().is_empty() {
+                            "fetchv-video".to_owned()
+                        } else {
+                            target.stem
+                        };
+                        let file_name = ym_download::names::free_name(&format!("{base_stem}.{ext_clean}"), |cand| {
+                            target.folder.join(cand).exists()
+                        });
+                        let dest_path = target.folder.join(&file_name);
+                        let tmp_path = target.folder.join(format!(".ym-fv-{}.part", uuid::Uuid::new_v4()));
+                        match std::fs::File::create(&tmp_path) {
+                            Ok(file) => {
+                                if let Ok(mut active) = ACTIVE_RECORDING.lock() {
+                                    *active = Some(ActiveRecording {
+                                        tmp_path,
+                                        dest_path,
+                                        file: std::io::BufWriter::new(file),
+                                        bytes_written: 0,
+                                        started_at: std::time::Instant::now(),
+                                    });
+                                }
+                                let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingTick { elapsed_secs: 0, bytes: 0 });
+                            }
+                            Err(err) => {
+                                let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingFinished(Err(err.to_string())));
+                            }
+                        }
+                    }
+                } else if let Some(b64) = body.strip_prefix("fvrec:chunk:") {
+                    if let Some(chunk) = super::decode_base64(b64)
+                        && let Ok(mut active) = ACTIVE_RECORDING.lock()
+                        && let Some(rec) = active.as_mut()
+                    {
+                        use std::io::Write;
+                        if let Err(err) = rec.file.write_all(&chunk) {
+                            let failed = active.take();
+                            if let Some(failed) = failed {
+                                drop(failed.file);
+                                let _ = std::fs::remove_file(&failed.tmp_path);
+                            }
+                            let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingFinished(Err(err.to_string())));
+                        } else {
+                            rec.bytes_written = rec.bytes_written.saturating_add(chunk.len() as u64);
+                            let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingTick {
+                                elapsed_secs: rec.started_at.elapsed().as_secs(),
+                                bytes: rec.bytes_written,
+                            });
+                        }
+                    }
+                } else if body == "fvrec:stop" {
+                    let finished = ACTIVE_RECORDING.lock().ok().and_then(|mut active| active.take());
+                    if let Some(mut rec) = finished {
+                        use std::io::Write;
+                        let flush_res = rec.file.flush();
+                        let bytes = rec.bytes_written;
+                        let tmp = rec.tmp_path.clone();
+                        let dest = rec.dest_path.clone();
+                        drop(rec.file);
+                        if let Err(err) = flush_res {
+                            let _ = std::fs::remove_file(&tmp);
+                            let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingFinished(Err(err.to_string())));
+                        } else if bytes == 0 {
+                            let _ = std::fs::remove_file(&tmp);
+                            let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingFinished(Err(
+                                "Recorded video stream was empty".to_owned(),
+                            )));
+                        } else if let Err(err) = std::fs::rename(&tmp, &dest) {
+                            let _ = std::fs::remove_file(&tmp);
+                            let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingFinished(Err(err.to_string())));
+                        } else {
+                            let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingFinished(Ok(dest)));
+                        }
+                    }
+                } else if let Some(err) = body.strip_prefix("fvrec:error:") {
+                    if let Ok(mut active) = ACTIVE_RECORDING.lock()
+                        && let Some(rec) = active.take()
+                    {
+                        drop(rec.file);
+                        let _ = std::fs::remove_file(&rec.tmp_path);
+                    }
+                    let _ = ipc_ev.unbounded_send(BrowserEvent::RecordingFinished(Err(err.to_owned())));
                 } else if let Some(json) = body.strip_prefix("ym:dsp:") {
                     if let Ok(dsp) = serde_json::from_str::<ym_download::DspSettings>(json) {
                         let _ = ipc_ev.unbounded_send(BrowserEvent::DspChanged(dsp.clamped()));
@@ -1153,6 +1271,29 @@ mod platform {
     lastPageKey = u;
   }
 
+  function stripRangeQueryParams(u) {
+    let stripped = false;
+    for (const k of ['bytes', 'range', 'byte_range']) {
+      if (u.searchParams.has(k)) {
+        const val = u.searchParams.get(k) || '';
+        if (/^\d+-\d*$/.test(val)) {
+          u.searchParams.delete(k);
+          stripped = true;
+        }
+      }
+    }
+    for (const k of ['bytestart', 'byteend']) {
+      if (u.searchParams.has(k)) {
+        const val = u.searchParams.get(k) || '';
+        if (/^\d*$/.test(val)) {
+          u.searchParams.delete(k);
+          stripped = true;
+        }
+      }
+    }
+    return stripped;
+  }
+
   function classifyStreamUrl(rawUrl, contentType) {
     if (!rawUrl || typeof rawUrl !== 'string') return null;
     if (rawUrl.startsWith('blob:') || rawUrl.startsWith('data:')) return null;
@@ -1164,7 +1305,10 @@ mod platform {
         host === 'googlevideo.com' ||
         host.endsWith('.googlevideo.com') ||
         host.includes('doubleclick.') ||
-        host.includes('googlesyndication.')
+        host.includes('googlesyndication.') ||
+        host.endsWith('growcdnssedge.com') ||
+        host.endsWith('bkcdn.net') ||
+        host.endsWith('bxcdn.net')
       ) {
         return null;
       }
@@ -1172,7 +1316,21 @@ mod platform {
       const lowerHref = u.href.toLowerCase();
       const ct = (contentType || '').toLowerCase();
 
-      if (/\.(ts|m4s|cmfv|cmfa|vtt|srt|key|png|jpe?g|webp|gif|svg|woff2?|css|js)(\?|$)/i.test(lowerPath) &&
+      // FetchV special masked stream patterns.
+      if (
+        lowerPath.endsWith('master.txt') ||
+        lowerPath.endsWith('playlist.txt') ||
+        lowerPath.endsWith('items1.shtml') ||
+        /^https:\/\/[^/?#]+(?:\/[A-Za-z0-9._-]+)*\/pl\/[A-Za-z0-9_-]+\?token=.+$/i.test(u.href) ||
+        /^https:\/\/[^/]+\/streamsvr\/[^/]+\/[^?]+\?e=.+$/i.test(u.href)
+      ) {
+        return { url: u.href, kind: 'hls', score: 115 };
+      }
+      if (/^https:\/\/[a-z0-9-]+\.mypikpak\.com\/download\/\?fid=/i.test(u.href)) {
+        return { url: u.href, kind: 'direct', score: 95 };
+      }
+
+      if (/\.(ts|cmfv|cmfa|vtt|srt|key|png|jpe?g|webp|gif|svg|woff2?|css|js)(\?|$)/i.test(lowerPath) &&
           !ct.includes('mpegurl') && !ct.includes('dash+xml')) {
         return null;
       }
@@ -1189,12 +1347,15 @@ mod platform {
         return { url: u.href, kind: 'dash', score: 75 };
       }
 
-      if (ct.startsWith('video/') || /\.(mp4|m4v|webm|mov|mkv)($|[?#&])/i.test(lowerPath)) {
-        if (u.searchParams.has('bytestart') || u.searchParams.has('range')) return null;
-        return { url: u.href, kind: 'direct', score: 80 };
+      if (ct.startsWith('video/') || /\.(mp4|m4v|m4s|webm|mov|mkv|flv)($|[?#&])/i.test(lowerPath)) {
+        stripRangeQueryParams(u);
+        if (lowerPath.endsWith('.m4s')) {
+          return { url: u.href, kind: 'direct', score: 45 };
+        }
+        return { url: u.href, kind: 'direct', score: 85 };
       }
 
-      if (ct.startsWith('audio/') || /\.(mp3|m4a|aac|ogg|opus)($|[?#&])/i.test(lowerPath)) {
+      if (ct.startsWith('audio/') || /\.(mp3|m4a|aac|ogg|wav|flac|opus)($|[?#&])/i.test(lowerPath)) {
         return { url: u.href, kind: 'direct', score: 65 };
       }
     } catch (_) {}
@@ -1292,6 +1453,7 @@ mod platform {
   } catch (_) {}
 
   try {
+    const fetchUrlMap = new WeakMap();
     const prevFetch = window.fetch;
     if (typeof prevFetch === 'function') {
       window.fetch = function(input, init) {
@@ -1301,6 +1463,7 @@ mod platform {
           p.then((res) => {
             if (res && res.ok) {
               const finalUrl = res.url || reqUrl;
+              try { fetchUrlMap.set(res, finalUrl); } catch (_) {}
               const ct = (res.headers && res.headers.get('content-type')) || '';
               if (!recordNetworkCandidate(finalUrl, ct) && looksLikeManifestCandidate(finalUrl, ct)) {
                 try {
@@ -1317,6 +1480,24 @@ mod platform {
           }).catch(() => {});
         } catch (_) {}
         return p;
+      };
+    }
+    const origRespText = Response.prototype.text;
+    if (typeof origRespText === 'function') {
+      Response.prototype.text = function() {
+        const resUrl = fetchUrlMap.get(this) || this.url || '';
+        return origRespText.apply(this, arguments).then((txt) => {
+          try {
+            if (resUrl && typeof txt === 'string') {
+              const magic = sniffBodyMagic(resUrl, txt);
+              if (magic) {
+                addCandidate(magic, '');
+                setTimeout(scanMedia, 40);
+              }
+            }
+          } catch (_) {}
+          return txt;
+        });
       };
     }
   } catch (_) {}
@@ -1553,6 +1734,130 @@ mod platform {
     }
   }
 
+  function pickRecordableVideo() {
+    const mediaEls = [];
+    collectMediaElements(document, mediaEls);
+    const candidates = mediaEls.filter((el) => {
+      if (!el || el.tagName !== 'VIDEO' || el.readyState < 1 || el.error) return false;
+      const src = el.currentSrc || el.src || '';
+      const isBlobOrLive = src.startsWith('blob:') || !!el.srcObject;
+      const rect = el.getBoundingClientRect();
+      return (isBlobOrLive || rect.width >= 160) && rect.height >= 90;
+    });
+    candidates.sort((a, b) => {
+      const aPlaying = !a.paused && !a.ended ? 1 : 0;
+      const bPlaying = !b.paused && !b.ended ? 1 : 0;
+      if (aPlaying !== bPlaying) return bPlaying - aPlaying;
+      const aBlob = (a.currentSrc || '').startsWith('blob:') || a.srcObject ? 1 : 0;
+      const bBlob = (b.currentSrc || '').startsWith('blob:') || b.srcObject ? 1 : 0;
+      if (aBlob !== bBlob) return bBlob - aBlob;
+      const ar = a.getBoundingClientRect();
+      const br = b.getBoundingClientRect();
+      return br.width * br.height - ar.width * ar.height;
+    });
+    return candidates[0] || null;
+  }
+
+  let activeRecorder = null;
+  let recordQueue = Promise.resolve();
+  let lastBlobSig = '';
+
+  function pickRecorderMime() {
+    const options = [
+      'video/webm; codecs="vp9, opus"',
+      'video/webm; codecs="vp8, opus"',
+      'video/webm',
+      'video/mp4; codecs="avc1.42E01E, mp4a.40.2"',
+      'video/mp4'
+    ];
+    for (let i = 0; i < options.length; i++) {
+      if (typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(options[i])) {
+        return options[i];
+      }
+    }
+    return '';
+  }
+
+  function blobToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      try {
+        const reader = new FileReader();
+        reader.onloadend = () => {
+          const res = typeof reader.result === 'string' ? reader.result : '';
+          const comma = res.indexOf(',');
+          resolve(comma >= 0 ? res.slice(comma + 1) : '');
+        };
+        reader.onerror = () => reject(reader.error || new Error('FileReader failed'));
+        reader.readAsDataURL(blob);
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  window.__ymFetchVStartRecord = function() {
+    try {
+      if (activeRecorder && activeRecorder.state !== 'inactive') {
+        return true;
+      }
+      const video = pickRecordableVideo();
+      if (!video) {
+        send('fvrec:error:No playable video element found on this page');
+        return false;
+      }
+      const cap = video.captureStream || video.mozCaptureStream;
+      if (typeof cap !== 'function') {
+        send('fvrec:error:Browser does not support video.captureStream()');
+        return false;
+      }
+      const stream = cap.call(video);
+      const mimeType = pickRecorderMime();
+      const recOpts = mimeType ? { mimeType } : undefined;
+      const recorder = new MediaRecorder(stream, recOpts);
+      const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
+      activeRecorder = recorder;
+      recordQueue = Promise.resolve();
+      send('fvrec:start:' + ext);
+
+      recorder.ondataavailable = (ev) => {
+        if (!ev || !ev.data || ev.data.size === 0) return;
+        const blob = ev.data;
+        recordQueue = recordQueue.then(() => blobToBase64(blob)).then((b64) => {
+          if (b64) send('fvrec:chunk:' + b64);
+        }).catch(() => {});
+      };
+      recorder.onerror = (ev) => {
+        const msg = (ev && ev.error && ev.error.message) || 'MediaRecorder error';
+        activeRecorder = null;
+        recordQueue.finally(() => send('fvrec:error:' + msg));
+      };
+      recorder.onstop = () => {
+        activeRecorder = null;
+        recordQueue.finally(() => send('fvrec:stop'));
+      };
+      if (video.paused) {
+        try { video.play().catch(() => {}); } catch (_) {}
+      }
+      recorder.start(1500);
+      return true;
+    } catch (err) {
+      activeRecorder = null;
+      send('fvrec:error:' + ((err && err.message) || 'Failed to start recording'));
+      return false;
+    }
+  };
+
+  window.__ymFetchVStopRecord = function() {
+    try {
+      if (activeRecorder && activeRecorder.state !== 'inactive') {
+        activeRecorder.stop();
+        return true;
+      }
+    } catch (_) {}
+    send('fvrec:stop');
+    return false;
+  };
+
   function scanMedia() {
     resetIfNavigated();
     reportUrl();
@@ -1565,6 +1870,11 @@ mod platform {
     if (sig !== lastMediaSig) {
       lastMediaSig = sig;
       send('media:' + (sig || '{"streams":[]}'));
+    }
+    const blobSig = pickRecordableVideo() ? '1' : '0';
+    if (blobSig !== lastBlobSig) {
+      lastBlobSig = blobSig;
+      send('fvblob:' + blobSig);
     }
   }
 
@@ -2356,6 +2666,10 @@ pub struct BrowserHost {
     seed_cookies: Arc<Mutex<Vec<ym_engine::StoredCookie>>>,
     detected_media: Option<DetectedMedia>,
     detected_streams: Vec<DetectedMedia>,
+    can_record_blob: bool,
+    recording: bool,
+    recording_secs: u64,
+    recording_bytes: u64,
     pending_gemini_prompt: Option<String>,
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     sender: futures::channel::mpsc::UnboundedSender<BrowserEvent>,
@@ -2387,6 +2701,10 @@ impl BrowserHost {
             seed_cookies: Arc::new(Mutex::new(Vec::new())),
             detected_media: None,
             detected_streams: Vec::new(),
+            can_record_blob: false,
+            recording: false,
+            recording_secs: 0,
+            recording_bytes: 0,
             pending_gemini_prompt: None,
             #[cfg(any(target_os = "windows", target_os = "macos"))]
             sender,
@@ -2466,6 +2784,42 @@ impl BrowserHost {
 
     pub fn detected_streams(&self) -> &[DetectedMedia] {
         &self.detected_streams
+    }
+
+    pub fn can_record_blob(&self) -> bool {
+        self.can_record_blob
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.recording
+    }
+
+    pub fn recording_secs(&self) -> u64 {
+        self.recording_secs
+    }
+
+    pub fn recording_bytes(&self) -> u64 {
+        self.recording_bytes
+    }
+
+    pub fn start_recording(&mut self, folder: PathBuf, stem: String) {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready {
+            self.recording = true;
+            self.recording_secs = 0;
+            self.recording_bytes = 0;
+            platform::set_recording_target(folder, stem);
+            platform::eval_script("window.__ymFetchVStartRecord && window.__ymFetchVStartRecord();");
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+        let _ = (folder, stem);
+    }
+
+    pub fn stop_recording(&mut self) {
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready && self.recording {
+            platform::eval_script("window.__ymFetchVStopRecord && window.__ymFetchVStopRecord();");
+        }
     }
 
     pub fn probe_media(&self) {
@@ -2596,6 +2950,8 @@ impl BrowserHost {
                 if self.url != url {
                     self.detected_media = None;
                     self.detected_streams.clear();
+                    self.can_record_blob = false;
+                    self.stop_recording();
                 }
                 self.url = url.clone();
                 self.loading = true;
@@ -2626,6 +2982,7 @@ impl BrowserHost {
             BrowserEvent::NewWindow(url) => {
                 self.detected_media = None;
                 self.detected_streams.clear();
+                self.can_record_blob = false;
                 self.url = url.clone();
                 self.loading = true;
                 #[cfg(any(target_os = "windows", target_os = "macos"))]
@@ -2639,6 +2996,22 @@ impl BrowserHost {
             BrowserEvent::MediaDetected(streams) => {
                 self.detected_media = streams.first().cloned();
                 self.detected_streams = streams;
+                None
+            }
+            BrowserEvent::BlobAvailabilityChanged(available) => {
+                self.can_record_blob = available;
+                None
+            }
+            BrowserEvent::RecordingTick { elapsed_secs, bytes } => {
+                self.recording = true;
+                self.recording_secs = elapsed_secs;
+                self.recording_bytes = bytes;
+                None
+            }
+            BrowserEvent::RecordingFinished(_) => {
+                self.recording = false;
+                self.recording_secs = 0;
+                self.recording_bytes = 0;
                 None
             }
             BrowserEvent::CookiesCaptured(_) => None,
@@ -2813,3 +3186,48 @@ fn is_google_or_youtube_site(raw: &str) -> bool {
         || host.starts_with("www.google.")
         || host.starts_with("accounts.google.")
 }
+
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+fn decode_base64(input: &str) -> Option<Vec<u8>> {
+    let clean = input.trim();
+    if clean.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in clean.bytes() {
+        if b == b'=' || b.is_ascii_whitespace() {
+            continue;
+        }
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' | b'-' => 62,
+            b'/' | b'_' => 63,
+            _ => return None,
+        };
+        buf = (buf << 6) | u32::from(val);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xFF) as u8);
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_base64;
+
+    #[test]
+    fn decodes_base64_recording_chunks() {
+        assert_eq!(decode_base64("SGVsbG8=").as_deref(), Some(b"Hello".as_slice()));
+        assert_eq!(decode_base64("RmV0Y2hW").as_deref(), Some(b"FetchV".as_slice()));
+        assert_eq!(decode_base64("").as_deref(), Some(b"".as_slice()));
+        assert!(decode_base64("not*valid").is_none());
+    }
+}
+

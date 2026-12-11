@@ -2,10 +2,12 @@
 //! in-app browser (HLS `.m3u8`, DASH `.mpd`, or direct MP4/WebM/MP3 links), plus manual stream
 //! URL entry.
 
+use std::sync::Arc;
+
 use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ym_download::names;
@@ -30,6 +32,13 @@ enum ProbePhase {
     Failed(String),
 }
 
+#[derive(Clone)]
+pub struct FetchvBlobHook {
+    pub can_record: bool,
+    pub is_recording: bool,
+    pub on_toggle: Arc<dyn Fn(&mut Window, &mut App) + 'static>,
+}
+
 pub struct BrowserStreamPicker {
     streams: Vec<BrowserMediaRequest>,
     selected_stream: usize,
@@ -42,6 +51,7 @@ pub struct BrowserStreamPicker {
     bake_dsp: bool,
     dsp_summary: String,
     ffmpeg_ok: bool,
+    blob_hook: Option<FetchvBlobHook>,
     focus: FocusList,
     scroll: ScrollHandle,
     _subs: Vec<Subscription>,
@@ -56,12 +66,23 @@ impl BrowserStreamPicker {
         window: &mut Window,
         cx: &mut App,
     ) {
+        Self::open_with_fetchv(streams, default_title, referer, None, window, cx);
+    }
+
+    pub fn open_with_fetchv(
+        streams: Vec<BrowserMediaRequest>,
+        default_title: String,
+        referer: Option<String>,
+        blob_hook: Option<FetchvBlobHook>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let folder = usable_download_folder(window, cx);
         window
             .spawn(cx, async move |cx| {
                 if folder.await.is_some() {
                     let _ = cx.update(|window, cx| {
-                        Self::show(streams, default_title, referer, window, cx);
+                        Self::show(streams, default_title, referer, blob_hook, window, cx);
                     });
                 }
             })
@@ -72,10 +93,11 @@ impl BrowserStreamPicker {
         streams: Vec<BrowserMediaRequest>,
         default_title: String,
         referer: Option<String>,
+        blob_hook: Option<FetchvBlobHook>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let picker = cx.new(|cx| Self::new(streams, default_title, referer, window, cx));
+        let picker = cx.new(|cx| Self::new(streams, default_title, referer, blob_hook, window, cx));
         window.open_dialog(cx, move |dialog, window, _| {
             chrome(dialog, DIALOG_WIDTH.max(DEFAULT_WIDTH), window)
                 .on_ok(|_, _, _| false)
@@ -87,6 +109,7 @@ impl BrowserStreamPicker {
         streams: Vec<BrowserMediaRequest>,
         default_title: String,
         referer: Option<String>,
+        blob_hook: Option<FetchvBlobHook>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -137,6 +160,7 @@ impl BrowserStreamPicker {
             bake_dsp,
             dsp_summary,
             ffmpeg_ok,
+            blob_hook,
             focus: FocusList::modal(Some(scroll.clone()), cx),
             scroll,
             _subs: vec![name_sub, manual_sub],
@@ -277,9 +301,9 @@ impl Render for BrowserStreamPicker {
         let can_download = !drm_blocked && self.active_download_request(cx).is_some();
 
         let title = if vi {
-            "Bắt & tải video trên trang (M3U8 / HLS / MP4)"
+            "FetchV — Tải video & bắt luồng (M3U8 / HLS / MP4)"
         } else {
-            "Stream Downloader (M3U8 / HLS / MP4)"
+            "FetchV — Stream & Blob Downloader"
         };
 
         let streams_section = v_flex()
@@ -421,6 +445,45 @@ impl Render for BrowserStreamPicker {
                 })
         });
 
+        let blob_section = self
+            .blob_hook
+            .as_ref()
+            .filter(|hook| hook.can_record || hook.is_recording)
+            .map(|hook| {
+                let on_toggle = hook.on_toggle.clone();
+                let is_rec = hook.is_recording;
+                let btn = Button::new("fetchv-blob-record")
+                    .small()
+                    .rounded(ButtonRounded::Size(px(8.)))
+                    .icon(Icon::empty().path(crate::assets::FETCHV_ICON))
+                    .label(if is_rec {
+                        if vi { "Dừng & lưu ghi hình (FetchV)" } else { "Stop & Save Recording (FetchV)" }
+                    } else if vi {
+                        "Ghi trực tiếp Video Blob / Livestream (FetchV)"
+                    } else {
+                        "Record Blob / Live Video (FetchV)"
+                    })
+                    .on_click(move |_, window, cx| {
+                        window.close_dialog(cx);
+                        on_toggle(window, cx);
+                    });
+                let btn = if is_rec { btn.danger() } else { btn.outline() };
+                v_flex()
+                    .w_full()
+                    .p_3()
+                    .gap_2()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme.border)
+                    .bg(theme.secondary.opacity(0.35))
+                    .child(div().text_xs().text_color(theme.muted_foreground).child(if vi {
+                        "Nếu trang chỉ phát luồng blob/livestream không có link trực tiếp, FetchV có thể ghi lại video đang phát."
+                    } else {
+                        "If this player only exposes a blob/livestream without a downloadable URL, FetchV can record it live."
+                    }))
+                    .child(btn)
+            });
+
         let body_content = v_flex()
             .w_full()
             .px(px(ROW_HORIZONTAL))
@@ -428,6 +491,7 @@ impl Render for BrowserStreamPicker {
             .gap_4()
             .child(streams_section)
             .children(quality_section)
+            .children(blob_section)
             .child(
                 v_flex()
                     .w_full()

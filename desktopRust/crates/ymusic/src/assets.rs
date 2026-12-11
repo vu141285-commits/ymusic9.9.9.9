@@ -85,6 +85,11 @@ pub const DNS_ICON: &str = "brand/dns-1111.svg";
 
 const DNS_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96ZM11.5 17v-3H9l4.5-6v3H16l-4.5 6Z"/></svg>"#;
 
+/// Monochrome FetchV download-bolt mark, tinted by its text color.
+pub const FETCHV_ICON: &str = "brand/fetchv.svg";
+
+const FETCHV_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="currentColor" d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2Zm1.1 3.5-3.4 6h2.6l-1.4 7 4.4-6.5h-2.7l3.5-6.5Z"/></svg>"#;
+
 /// The JVM cookie guide's pointer (its `drawCursor` path), with the tip 5 across and 1 down in its 20 box.
 pub const GUIDE_CURSOR_ICON: &str = "guide/cursor.svg";
 
@@ -457,6 +462,9 @@ impl AssetSource for AppAssets {
         }
         if path == DNS_ICON {
             return Ok(Some(Cow::Borrowed(DNS_SVG)));
+        }
+        if path == FETCHV_ICON {
+            return Ok(Some(Cow::Borrowed(FETCHV_SVG)));
         }
         if path == GUIDE_CURSOR_ICON {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/guide-cursor.svg"))));
