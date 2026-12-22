@@ -377,7 +377,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "YMusic"
-            packageVersion = desktopVersion
+            packageVersion = desktopVersion.split('.').take(3).joinToString(".")
             description = "Music player"
             vendor = "YMusic"
             macOS {
