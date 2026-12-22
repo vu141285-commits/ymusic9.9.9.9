@@ -1,2 +1,0 @@
-$ErrorActionPreference="Stop";$u=New-Object System.Text.UTF8Encoding($false)
-function R($s,$a,$e,$r){$cr=$s.Contains("`r`n");$n=$s.Replace("`r`n","`n");$r=$r.Replace("`r`n","`n");$i=-1;foreach($x in $a){$k=$n.IndexOf($x);if($k -ge 0){$i=$k;break}};if($i -lt 0){throw "No:$($a[0])"};if($e -is [int]){$o=$n.Substring(0,$i)+$r}else{$j=-1;foreach($y in $e){$k=$n.IndexOf($y,$i);if($k -ge 0){$j=$k;break}};if($j -lt 0){throw "NoEnd:$($e[0])"};$o=$n.Substring(0,$i)+$r+$n.Substring($j)};if($cr){return $o.Replace("`n","`r`n")};return $o}

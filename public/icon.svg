@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="96" fill="#0A0D12"/>
+  <rect x="24" y="24" width="464" height="464" rx="76" stroke="#1E293B" stroke-width="8"/>
+  <!-- Left Channel Wave (Cyan) -->
+  <path d="M112 256 C140 160, 176 160, 204 256 S268 352, 296 256" stroke="#06B6D4" stroke-width="24" stroke-linecap="round" fill="none"/>
+  <!-- Right Channel Wave (Amber) -->
+  <path d="M216 256 C244 352, 280 352, 308 256 S372 160, 400 256" stroke="#F59E0B" stroke-width="24" stroke-linecap="round" fill="none"/>
+  <!-- Swap Crosshairs -->
+  <path d="M160 128 L352 128 M320 96 L352 128 L320 160" stroke="#06B6D4" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M352 384 L160 384 M192 352 L160 384 L192 416" stroke="#F59E0B" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
