@@ -303,7 +303,8 @@ internal fun EqualizerFxSheet(graph: AppGraph, onDismiss: () -> Unit) {
     val config by player.config.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val enabled = config.inAppAudioFx
-    val inks = remember(DesignColors.isDark) { EqInks(DesignColors.isDark) }
+    val isDark = DesignColors.isDark
+    val inks = remember(isDark) { EqInks(isDark) }
     val scroll = rememberScrollState()
 
     var fx by remember {
