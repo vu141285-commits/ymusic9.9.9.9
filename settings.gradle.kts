@@ -17,4 +17,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "YMusicV4"
 
+include(":commonUi")
+include(":desktopApp")
 include(":engine-js")
+include(":mse")
+include(":quickjs")
