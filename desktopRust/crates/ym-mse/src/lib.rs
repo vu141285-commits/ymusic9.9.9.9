@@ -25,13 +25,11 @@ pub struct Tone {
     pub virtualizer: f32,
     /// Level trim on top of the automatic loudness pre-gain, -12..=12 dB.
     pub preamp_db: f32,
-    /// L-R stereo motion pan sweep amount, 0..=1.
-    pub stereo_motion: f32,
 }
 
 impl Default for Tone {
     fn default() -> Self {
-        Self { eq_db: [0.0; 10], bass_db: 0.0, virtualizer: 1.0, preamp_db: 0.0, stereo_motion: 0.0 }
+        Self { eq_db: [0.0; 10], bass_db: 0.0, virtualizer: 1.0, preamp_db: 0.0 }
     }
 }
 
@@ -50,7 +48,6 @@ unsafe extern "C" {
     fn mse_host_set_eq(host: *mut c_void, bands_db: *const f32);
     fn mse_host_set_bass(host: *mut c_void, db: f32);
     fn mse_host_set_virtualizer(host: *mut c_void, width: f32);
-    fn mse_host_set_stereo_motion(host: *mut c_void, amount: f32);
     fn mse_host_set_preamp(host: *mut c_void, db: f32);
     fn mse_host_set_video_hidden(host: *mut c_void, hidden: c_int);
     fn mse_host_pcm_levels(host: *mut c_void, out: *mut f32, count: c_int) -> c_int;
@@ -311,7 +308,6 @@ impl MseHost {
             mse_host_set_eq(self.raw, tone.eq_db.as_ptr());
             mse_host_set_bass(self.raw, tone.bass_db);
             mse_host_set_virtualizer(self.raw, tone.virtualizer);
-            mse_host_set_stereo_motion(self.raw, tone.stereo_motion);
             mse_host_set_preamp(self.raw, tone.preamp_db);
         }
     }

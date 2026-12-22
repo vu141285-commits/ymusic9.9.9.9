@@ -10,20 +10,13 @@
 #   --setup-only  no build or staging: compile the installer from an app folder already at <out>/YMusic
 #   --arch        the app folder's architecture (default: rustc's host)
 # env:   YMUSIC_V4_DIR      YMusicV4 checkout (default: the one this workspace sits in): icon, version line
-#        FFMPEG_BUILD_DIR   ffmpeg-build checkout (default: beside or inside the YMusicV4 checkout)
+#        FFMPEG_BUILD_DIR   ffmpeg-build checkout (default: beside the YMusicV4 checkout), its out/windows-<arch>
 #        ISCC               Inno Setup's compiler (default: the newest installed Inno Setup)
 #        YMUSIC_VERSION_NAME, YMUSIC_VERSION_CODE  as for the build (crates/ymusic/build.rs)
 #        CARGO_TARGET_DIR   default <workspace>/target
 #        SIGN_SCRIPT        a bash script that Authenticode-signs the files it is given in place; set, it signs
 #                           the app folder's executables and DLLs, then the uninstaller and the setup (Inno's SignTool)
 set -euo pipefail
-
-# Dong bo runtime DLL UCRT64 cho libsrt.dll
-for dll in libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll libsrt.dll; do
-  if [ -f "/c/msys64/ucrt64/bin/$dll" ] && [ -n "${FFMPEG_BUILD_DIR:-}" ] && [ -d "${FFMPEG_BUILD_DIR:-}/bin" ]; then
-    cp -f "/c/msys64/ucrt64/bin/$dll" "$FFMPEG_BUILD_DIR/bin/"
-  fi
-done
 
 APP_NAME=YMusic
 
@@ -73,49 +66,14 @@ version=${YMUSIC_VERSION_NAME:-$(sed -n 's/^ymusic\.versionName=//p' "$v4/gradle
 if [[ $stage == 1 ]]; then
     if [[ -n ${FFMPEG_BUILD_DIR:-} ]]; then
         ffmpeg_build=$(cd "$FFMPEG_BUILD_DIR" && pwd)
-    elif [[ -d "$root/../../ffmpeg-build/out/windows-$arch/include" ]]; then
-        ffmpeg_build=$(cd "$root/../../ffmpeg-build" && pwd)
-    elif [[ -d "$v4/ffmpeg-build/out/windows-$arch/include" ]]; then
-        ffmpeg_build=$(cd "$v4/ffmpeg-build" && pwd)
-    elif [[ -d "$root/../../out/windows-$arch/include" ]]; then
-        ffmpeg_build=$(cd "$root/../.." && pwd)
-    elif [[ -d "$v4/ffmpeg-build" ]]; then
-        ffmpeg_build=$(cd "$v4/ffmpeg-build" && pwd)
     elif [[ -d "$root/../../ffmpeg-build" ]]; then
         ffmpeg_build=$(cd "$root/../../ffmpeg-build" && pwd)
-    elif [[ -d "$root/../../ffmpeg ymusic" ]]; then
-        ffmpeg_build=$(cd "$root/../../ffmpeg ymusic" && pwd)
     else
-        ffmpeg_build=$(cd "$root/../.." && pwd)
+        ffmpeg_build=$(cd "$root/../../ffmpeg ymusic" && pwd)
     fi
     ffmpeg_root=$ffmpeg_build/out/windows-$arch
-    ffmpeg_candidates=(
-        "$ffmpeg_root/bin/ffmpeg.exe"
-        "$root/tools/windows/ffmpeg.exe"
-        "/c/Program Files/YMusic/ffmpeg.exe"
-        "$ffmpeg_root/pack/ffmpeg.exe"
-        "/c/msys64/ucrt64/bin/ffmpeg.exe"
-    )
-    ffmpeg_exe=""
-    for cand in "${ffmpeg_candidates[@]}"; do
-        if [[ -f $cand ]] && (( $(wc -c < "$cand") > 1048576 )); then
-            ffmpeg_exe=$cand
-            break
-        fi
-    done
-    if [[ -z $ffmpeg_exe ]]; then
-        for cand in "${ffmpeg_candidates[@]}"; do
-            if [[ -f $cand ]]; then
-                ffmpeg_exe=$cand
-                break
-            fi
-        done
-    fi
-    [[ -n $ffmpeg_exe ]] || die "no ffmpeg.exe at $ffmpeg_root/bin/ffmpeg.exe, $root/tools/windows/ffmpeg.exe, or $ffmpeg_root/pack/ffmpeg.exe (set FFMPEG_BUILD_DIR)"
-    msystem_bin=""
-    if [[ -n ${MSYSTEM_PREFIX:-} && -d $MSYSTEM_PREFIX/bin ]]; then
-        msystem_bin=$(cd "$MSYSTEM_PREFIX/bin" && pwd)
-    fi
+    [[ -f $ffmpeg_root/pack/ffmpeg.exe ]] || die "no packed ffmpeg at $ffmpeg_root/pack/ffmpeg.exe (set FFMPEG_BUILD_DIR)"
+    # By arch, not by what PATH has first: a runner may carry another gcc further down its PATH.
     if [[ $arch == arm64 ]]; then
         compiler=$(command -v clang) || die "no CLANGARM64 clang on PATH (the C sources need GCC/Clang)"
         objdump=$(command -v llvm-objdump) || die "no llvm-objdump on PATH"
@@ -125,11 +83,6 @@ if [[ $stage == 1 ]]; then
     fi
 
     if [[ $build == 1 ]]; then
-        [[ -f $v4/gradlew ]] || die "no Gradle wrapper at $v4/gradlew (set YMUSIC_V4_DIR)"
-        echo "package-windows: building engine-js bundles"
-        (cd "$v4" && ./gradlew :engine-js:closureJs :engine-js:closurePlayerJs)
-        [[ -f $v4/engine-js/build/dist/engine.js ]] || die "Gradle did not produce engine-js/build/dist/engine.js"
-        [[ -f $v4/engine-js/build/dist/player.js ]] || die "Gradle did not produce engine-js/build/dist/player.js"
         cargo_profile=()
         [[ $profile == release ]] && cargo_profile=(--release --features production)
         (cd "$root" && YMUSIC_V4_DIR="$v4" FFMPEG_BUILD_DIR="$ffmpeg_build" cargo build ${cargo_profile[@]+"${cargo_profile[@]}"} -p ymusic)
@@ -140,16 +93,7 @@ if [[ $stage == 1 ]]; then
     rm -rf "$app"
     mkdir -p "$app"
     cp "$binary" "$app/$APP_NAME.exe"
-    shopt -s nullglob
-    pack_dlls=("$ffmpeg_root"/pack/*.dll)
-    bin_dlls=("$ffmpeg_root"/bin/*.dll)
-    shopt -u nullglob
-    if (( ${#pack_dlls[@]} > 0 )); then
-        cp "${pack_dlls[@]}" "$app/"
-    elif (( ${#bin_dlls[@]} > 0 )); then
-        cp "${bin_dlls[@]}" "$app/"
-    fi
-    cp "$ffmpeg_exe" "$app/ffmpeg.exe"
+    cp "$ffmpeg_root"/pack/*.dll "$ffmpeg_root/pack/ffmpeg.exe" "$app/"
     if [[ -f $target_dir/$profile/WebView2Loader.dll ]]; then
         cp "$target_dir/$profile/WebView2Loader.dll" "$app/"
     else
@@ -160,7 +104,6 @@ if [[ $stage == 1 ]]; then
     # part of Windows (api-ms-win-* / ext-ms-win-* are API sets); transitive toolchain runtimes
     # (e.g. libz-1.dll, libwinpthread-1.dll, libgcc_s_seh-1.dll) come from beside the compiler.
     compiler_bin=$(dirname "$compiler")
-    dll_search_dirs=("$compiler_bin" "$ffmpeg_root/pack" "$ffmpeg_root/bin" "/c/Program Files/YMusic")
     while true; do
         added=0
         missing=""
@@ -170,15 +113,8 @@ if [[ $stage == 1 ]]; then
                 dll=${dll//$'\r'/}
                 [[ -z $dll || $dll == api-ms-win-* || $dll == ext-ms-win-* ]] && continue
                 [[ -f $app/$dll || -f /c/Windows/System32/$dll ]] && continue
-                found_dll=""
-                for search_dir in "${dll_search_dirs[@]}"; do
-                    if [[ -f $search_dir/$dll ]]; then
-                        found_dll=$search_dir/$dll
-                        break
-                    fi
-                done
-                if [[ -n $found_dll ]]; then
-                    cp "$found_dll" "$app/"
+                if [[ -f $compiler_bin/$dll ]]; then
+                    cp "$compiler_bin/$dll" "$app/"
                     added=1
                 else
                     missing="$missing $dll"
@@ -189,16 +125,6 @@ if [[ $stage == 1 ]]; then
     done
     missing=$(printf '%s\n' $missing | sort -u | tr '\n' ' ')
     [[ -z ${missing// /} ]] || die "imports neither shipped nor in System32: $missing"
-    if [[ -f $app/libsrt.dll && -f $app/libstdc++-6.dll ]] &&
-        "$objdump" -p "$app/libsrt.dll" | grep -F '_ZNSi5seekgESt4fposI9_MbstatetE' >/dev/null; then
-        if ! "$objdump" -p "$app/libstdc++-6.dll" | grep -F '_ZNSi5seekgESt4fposI9_MbstatetE' >/dev/null; then
-            ucrt_stdlib="$msystem_bin/libstdc++-6.dll"
-            [[ -f $ucrt_stdlib ]] || die "libsrt.dll requires the UCRT64 libstdc++ runtime; package from a UCRT64 shell"
-            "$objdump" -p "$ucrt_stdlib" | grep -F '_ZNSi5seekgESt4fposI9_MbstatetE' >/dev/null \
-                || die "the active MSYS2 runtime does not match libsrt.dll; build and package in the same MSYS2 environment"
-            cp "$ucrt_stdlib" "$app/libstdc++-6.dll"
-        fi
-    fi
     echo "package-windows: $app"
 fi
 

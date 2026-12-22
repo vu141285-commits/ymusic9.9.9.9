@@ -2076,12 +2076,6 @@ void file_av_set_virtualizer(FileAv *p, float width)
         audio_fx_set_virtualizer(p->fx, width);
 }
 
-void file_av_set_stereo_motion(FileAv *p, float amount)
-{
-    if (p && p->fx)
-        audio_fx_set_stereo_motion(p->fx, amount);
-}
-
 double file_av_duration(FileAv *p)
 {
     double d;

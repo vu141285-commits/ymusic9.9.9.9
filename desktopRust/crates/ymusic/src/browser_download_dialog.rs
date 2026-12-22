@@ -2,12 +2,9 @@
 //! in-app browser (HLS `.m3u8`, DASH `.mpd`, or direct MP4/WebM/MP3 links), plus manual stream
 //! URL entry.
 
-use std::sync::Arc;
-
 use gpui_kit::component::button::{Button, ButtonRounded, ButtonVariants};
-use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::{ActiveTheme, Disableable, Icon, Sizable, StyledExt, WindowExt, h_flex, v_flex};
+use gpui_kit::component::{ActiveTheme, Disableable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 use ym_download::names;
@@ -16,11 +13,9 @@ use ym_i18n::{Str, t};
 use crate::a11y::FocusList;
 use crate::browser_view::DetectedMediaKind;
 use crate::downloads::{
-    BrowserMediaRequest, StreamProbeResult, download_browser_media, download_dsp_enabled, load_browser_dsp,
-    probe_browser_stream, set_download_dsp_enabled_async, usable_download_folder,
+    BrowserMediaRequest, StreamProbeResult, download_browser_media, probe_browser_stream, usable_download_folder,
 };
 use crate::elevated_dialog::{DEFAULT_WIDTH, ROW_HORIZONTAL, button_bar, chrome, scroll_body, text_button, title_bar};
-use crate::graph::AppGraph;
 use crate::spinner::Spinner;
 
 const DIALOG_WIDTH: f32 = 600.;
@@ -32,13 +27,6 @@ enum ProbePhase {
     Failed(String),
 }
 
-#[derive(Clone)]
-pub struct FetchvBlobHook {
-    pub can_record: bool,
-    pub is_recording: bool,
-    pub on_toggle: Arc<dyn Fn(&mut Window, &mut App) + 'static>,
-}
-
 pub struct BrowserStreamPicker {
     streams: Vec<BrowserMediaRequest>,
     selected_stream: usize,
@@ -48,10 +36,6 @@ pub struct BrowserStreamPicker {
     referer: Option<String>,
     file_name: Entity<InputState>,
     manual_url: Entity<InputState>,
-    bake_dsp: bool,
-    dsp_summary: String,
-    ffmpeg_ok: bool,
-    blob_hook: Option<FetchvBlobHook>,
     focus: FocusList,
     scroll: ScrollHandle,
     _subs: Vec<Subscription>,
@@ -66,23 +50,12 @@ impl BrowserStreamPicker {
         window: &mut Window,
         cx: &mut App,
     ) {
-        Self::open_with_fetchv(streams, default_title, referer, None, window, cx);
-    }
-
-    pub fn open_with_fetchv(
-        streams: Vec<BrowserMediaRequest>,
-        default_title: String,
-        referer: Option<String>,
-        blob_hook: Option<FetchvBlobHook>,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
         let folder = usable_download_folder(window, cx);
         window
             .spawn(cx, async move |cx| {
                 if folder.await.is_some() {
                     let _ = cx.update(|window, cx| {
-                        Self::show(streams, default_title, referer, blob_hook, window, cx);
+                        Self::show(streams, default_title, referer, window, cx);
                     });
                 }
             })
@@ -93,11 +66,10 @@ impl BrowserStreamPicker {
         streams: Vec<BrowserMediaRequest>,
         default_title: String,
         referer: Option<String>,
-        blob_hook: Option<FetchvBlobHook>,
         window: &mut Window,
         cx: &mut App,
     ) {
-        let picker = cx.new(|cx| Self::new(streams, default_title, referer, blob_hook, window, cx));
+        let picker = cx.new(|cx| Self::new(streams, default_title, referer, window, cx));
         window.open_dialog(cx, move |dialog, window, _| {
             chrome(dialog, DIALOG_WIDTH.max(DEFAULT_WIDTH), window)
                 .on_ok(|_, _, _| false)
@@ -109,7 +81,6 @@ impl BrowserStreamPicker {
         streams: Vec<BrowserMediaRequest>,
         default_title: String,
         referer: Option<String>,
-        blob_hook: Option<FetchvBlobHook>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -143,10 +114,6 @@ impl BrowserStreamPicker {
                 cx.notify();
             }
         });
-        let settings = &cx.global::<AppGraph>().settings;
-        let bake_dsp = download_dsp_enabled(settings.as_ref());
-        let dsp_summary = load_browser_dsp(settings.as_ref()).summary();
-        let ffmpeg_ok = ym_ffmpeg::find_binary().is_some();
         let scroll = ScrollHandle::new();
         let mut picker = Self {
             streams,
@@ -157,10 +124,6 @@ impl BrowserStreamPicker {
             referer,
             file_name,
             manual_url,
-            bake_dsp,
-            dsp_summary,
-            ffmpeg_ok,
-            blob_hook,
             focus: FocusList::modal(Some(scroll.clone()), cx),
             scroll,
             _subs: vec![name_sub, manual_sub],
@@ -301,9 +264,9 @@ impl Render for BrowserStreamPicker {
         let can_download = !drm_blocked && self.active_download_request(cx).is_some();
 
         let title = if vi {
-            "FetchV — Tải video & bắt luồng (M3U8 / HLS / MP4)"
+            "Bắt & tải video trên trang (M3U8 / HLS / MP4)"
         } else {
-            "FetchV — Stream & Blob Downloader"
+            "Stream Downloader (M3U8 / HLS / MP4)"
         };
 
         let streams_section = v_flex()
@@ -445,45 +408,6 @@ impl Render for BrowserStreamPicker {
                 })
         });
 
-        let blob_section = self
-            .blob_hook
-            .as_ref()
-            .filter(|hook| hook.can_record || hook.is_recording)
-            .map(|hook| {
-                let on_toggle = hook.on_toggle.clone();
-                let is_rec = hook.is_recording;
-                let btn = Button::new("fetchv-blob-record")
-                    .small()
-                    .rounded(ButtonRounded::Size(px(8.)))
-                    .icon(Icon::empty().path(crate::assets::FETCHV_ICON))
-                    .label(if is_rec {
-                        if vi { "Dừng & lưu ghi hình (FetchV)" } else { "Stop & Save Recording (FetchV)" }
-                    } else if vi {
-                        "Ghi trực tiếp Video Blob / Livestream (FetchV)"
-                    } else {
-                        "Record Blob / Live Video (FetchV)"
-                    })
-                    .on_click(move |_, window, cx| {
-                        window.close_dialog(cx);
-                        on_toggle(window, cx);
-                    });
-                let btn = if is_rec { btn.danger() } else { btn.outline() };
-                v_flex()
-                    .w_full()
-                    .p_3()
-                    .gap_2()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(theme.border)
-                    .bg(theme.secondary.opacity(0.35))
-                    .child(div().text_xs().text_color(theme.muted_foreground).child(if vi {
-                        "Nếu trang chỉ phát luồng blob/livestream không có link trực tiếp, FetchV có thể ghi lại video đang phát."
-                    } else {
-                        "If this player only exposes a blob/livestream without a downloadable URL, FetchV can record it live."
-                    }))
-                    .child(btn)
-            });
-
         let body_content = v_flex()
             .w_full()
             .px(px(ROW_HORIZONTAL))
@@ -491,7 +415,6 @@ impl Render for BrowserStreamPicker {
             .gap_4()
             .child(streams_section)
             .children(quality_section)
-            .children(blob_section)
             .child(
                 v_flex()
                     .w_full()
@@ -513,36 +436,7 @@ impl Render for BrowserStreamPicker {
                         if vi { "Link thủ công (M3U8 / MPD / MP4)" } else { "Manual stream URL" },
                     ))
                     .child(Input::new(&self.manual_url).text_size(px(13.))),
-            )
-            .when(self.ffmpeg_ok, |col| {
-                let dsp_label = if vi {
-                    "Tải về kèm âm thanh DSP 6 kênh"
-                } else {
-                    "Apply 6-channel DSP EQ when downloading"
-                };
-                col.child(
-                    v_flex()
-                        .w_full()
-                        .gap(px(2.))
-                        .child(
-                            Checkbox::new("browser-bake-dsp")
-                                .checked(self.bake_dsp)
-                                .label(dsp_label)
-                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.bake_dsp = *checked;
-                                    set_download_dsp_enabled_async(*checked, cx);
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            div()
-                                .pl(px(24.))
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(self.dsp_summary.clone()),
-                        ),
-                )
-            });
+            );
 
         let cancel_btn = self.focus.button(
             0,

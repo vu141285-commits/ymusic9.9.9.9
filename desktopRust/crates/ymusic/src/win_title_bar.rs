@@ -73,7 +73,6 @@ fn title_bar(window: &mut Window, cx: &mut App) -> GrayscaleText {
     let glyphs = glyph_font(cx);
     let pinned = crate::desktop::always_on_top(window);
     let logo_px = (ICON_SIZE * window.scale_factor()).round() as u32;
-    let chrome_px = (13. * window.scale_factor()).round() as u32;
     let caption = h_flex()
         .id("title-bar-caption")
         .flex_1()
@@ -82,7 +81,7 @@ fn title_bar(window: &mut Window, cx: &mut App) -> GrayscaleText {
         .pl(px(ICON_START))
         .gap(px(TITLE_GAP))
         .window_control_area(WindowControlArea::Drag)
-        .children(crate::assets::logo(logo_px, cx).map(|logo| logo.size(px(ICON_SIZE)).flex_shrink_0()))
+        .children(crate::assets::logo(logo_px, cx).map(|logo| logo.size(px(ICON_SIZE)).flex_shrink_0().rounded_full()))
         .child(
             div()
                 .min_w_0()
@@ -91,27 +90,6 @@ fn title_bar(window: &mut Window, cx: &mut App) -> GrayscaleText {
                 .text_size(px(TITLE_SIZE))
                 .text_color(ink.rest)
                 .child(crate::dev_instance::window_title()),
-        )
-        .child(
-            h_flex()
-                .h(px(20.))
-                .px(px(7.))
-                .gap(px(5.))
-                .items_center()
-                .flex_shrink_0()
-                .rounded_full()
-                .bg(theme.secondary.opacity(0.65))
-                .border_1()
-                .border_color(theme.border.opacity(0.75))
-                .children(crate::assets::chrome_logo(chrome_px, cx).map(|img| img.size(px(13.)).flex_shrink_0()))
-                .child(
-                    div()
-                        .font_family("Segoe UI")
-                        .text_size(px(11.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(ink.rest)
-                        .child("Chrome"),
-                ),
         );
     let pin = Button::new("always-on-top")
         .custom(

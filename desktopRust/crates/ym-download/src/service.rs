@@ -14,7 +14,6 @@ use tokio::sync::{Mutex, OnceCell, broadcast};
 use tokio::task::AbortHandle;
 use ym_common::log::{Logger, now_millis};
 
-use crate::dsp::DspSettings;
 use crate::error::DownloadError;
 use crate::ffmpeg::Ffmpeg;
 use crate::model::{DownloadChange, DownloadFormat, DownloadRequest, DownloadState, DownloadTask, StreamId, TaskError};
@@ -25,7 +24,6 @@ use crate::store::DownloadStore;
 use crate::streams::{PlayerGate, RunObserver, SpecResolver, StreamDownloader};
 
 pub type FolderSource = Arc<dyn Fn() -> Option<PathBuf> + Send + Sync>;
-pub type DspSource = Arc<dyn Fn() -> Option<DspSettings> + Send + Sync>;
 pub type CompletedHook = Arc<dyn Fn(DownloadTask, PipelineResult) -> BoxFuture<'static, ()> + Send + Sync>;
 
 pub struct DownloadConfig {
@@ -43,8 +41,6 @@ pub struct DownloadConfig {
     pub max_concurrent: usize,
     /// The user's download folder, read at publish time.
     pub folder: FolderSource,
-    /// Active 6-channel DSP EQ settings to bake into downloaded audio, read per task.
-    pub dsp: Option<DspSource>,
     /// Registers a finished file in the library; the task's slot frees once it is done.
     pub on_completed: Option<CompletedHook>,
     pub log: Logger,
@@ -97,13 +93,8 @@ impl DownloadService {
             log: log.fork("streams"),
         };
         let ffmpeg_available = config.ffmpeg.is_some();
-        let pipeline = Pipeline {
-            downloader,
-            ffmpeg: config.ffmpeg,
-            storage: config.storage.clone(),
-            dsp: config.dsp,
-            log: log.fork("pipeline"),
-        };
+        let pipeline =
+            Pipeline { downloader, ffmpeg: config.ffmpeg, storage: config.storage.clone(), log: log.fork("pipeline") };
         Self {
             inner: Arc::new(Inner {
                 tokio: config.tokio,

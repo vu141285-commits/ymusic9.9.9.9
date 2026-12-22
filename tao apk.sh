@@ -1,10 +1,5 @@
-cd /tmp
-curl -LO https://github.com/NixOS/patchelf/releases/download/0.18.0/patchelf-0.18.0.tar.gz
-tar -xf patchelf-0.18.0.tar.gz
-cd patchelf-0.18.0
-./configure --prefix=/ucrt64
-make -j"$(nproc)"
-make install
+export ANDROID_HOME="C:/Users/lenanalebaobao/Android/Sdk"
+export PATH="/c/Program Files/nodejs:$PATH"
 
-
-
+cd /c/Users/lenanalebaobao/Documents/GitHub/YMusicV4
+./gradlew :androidApp:assembleDebug

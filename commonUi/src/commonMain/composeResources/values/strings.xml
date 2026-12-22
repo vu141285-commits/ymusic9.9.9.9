@@ -1,6 +1,6 @@
 <resources>
     <!-- Brand marks — identical in every language; translations omit them on purpose. -->
-    <string name="app_name">YouTube</string>
+    <string name="app_name">YMusic</string>
     <string name="badge_premium">PREMIUM</string>
 
     <!-- Drawer sections -->

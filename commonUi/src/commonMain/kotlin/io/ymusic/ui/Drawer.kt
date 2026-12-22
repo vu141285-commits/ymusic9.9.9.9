@@ -71,6 +71,7 @@ internal fun listedSections(showCatalogue: Boolean, guest: Boolean, showDonate: 
         .filter { it != AppSection.Catalogue || showCatalogue }
         .filter { it != AppSection.PlayAgain || !guest }
         .filter { it != AppSection.Donate || showDonate }
+        .filter { it != AppSection.Telegram }
 
 /** The navigation drawer (design/final/drawer.html): brand header + three nav sections. */
 @Composable
@@ -214,7 +215,7 @@ internal fun DrawerItem(
     focusRequester: FocusRequester? = null,
     iconStart: Dp = DrawerIconStart,
     onClick: () -> Unit,
-) = DrawerRow(section.icon, stringResource(section.label), active, focusRequester, iconStart, onClick)
+) = DrawerRow(section.icon, section.displayLabel(), active, focusRequester, iconStart, onClick)
 
 @Composable
 private fun DrawerRow(

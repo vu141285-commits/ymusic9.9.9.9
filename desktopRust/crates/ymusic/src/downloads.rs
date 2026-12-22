@@ -25,53 +25,7 @@ use crate::youtube_session::YoutubeSessions;
 
 /// Where finished downloads go: a `file://` folder URI, shared with the JVM app's key.
 pub const DOWNLOAD_LOCATION_KEY: &str = "download.location";
-pub const BROWSER_DSP_KEY: &str = "browser.dsp";
-pub const DOWNLOAD_DSP_ENABLED_KEY: &str = "download.bakeDsp";
 const MAX_CONCURRENT: usize = 3;
-
-pub fn load_browser_dsp(settings: &dyn SettingsStore) -> ym_download::DspSettings {
-    settings
-        .get_raw(BROWSER_DSP_KEY)
-        .ok()
-        .flatten()
-        .and_then(|raw| serde_json::from_str::<ym_download::DspSettings>(&raw).ok())
-        .map(ym_download::DspSettings::clamped)
-        .unwrap_or_default()
-}
-
-pub fn save_browser_dsp(settings: &dyn SettingsStore, dsp: ym_download::DspSettings, log: &Logger) {
-    let raw = serde_json::to_string(&dsp.clamped()).unwrap_or_else(|_| "{}".to_owned());
-    if let Err(error) = settings.put_raw(BROWSER_DSP_KEY, raw) {
-        log.warn(&format!("DSP settings could not be saved: {error}"), None);
-    }
-}
-
-pub fn download_dsp_enabled(settings: &dyn SettingsStore) -> bool {
-    settings
-        .get_raw(DOWNLOAD_DSP_ENABLED_KEY)
-        .ok()
-        .flatten()
-        .is_none_or(|raw| raw != "0" && raw != "false")
-}
-
-pub fn set_download_dsp_enabled_async(enabled: bool, cx: &App) {
-    let graph = cx.global::<AppGraph>();
-    let (settings, log) = (graph.settings.clone(), graph.log.fork("downloads"));
-    let raw = if enabled { "1" } else { "0" };
-    graph.tokio.spawn_blocking(move || {
-        if let Err(error) = settings.put_raw(DOWNLOAD_DSP_ENABLED_KEY, raw.to_owned()) {
-            log.warn(&format!("DSP download flag could not be saved: {error}"), None);
-        }
-    });
-}
-
-pub fn active_download_dsp(settings: &dyn SettingsStore) -> Option<ym_download::DspSettings> {
-    if !download_dsp_enabled(settings) {
-        return None;
-    }
-    let dsp = load_browser_dsp(settings);
-    dsp.is_active().then_some(dsp)
-}
 
 struct EngineResolver {
     sessions: Arc<YoutubeSessions>,
@@ -145,7 +99,7 @@ pub fn open(inputs: DownloadInputs) -> Result<DownloadService, String> {
     }
     let cookies = inputs.cookies;
     let settings = inputs.settings;
-    let (folder_settings, dsp_settings, completion_settings) = (settings.clone(), settings.clone(), settings.clone());
+    let (folder_settings, completion_settings) = (settings.clone(), settings.clone());
     let media = inputs.media;
     let completion_log = log.fork("download-library");
     Ok(DownloadService::new(DownloadConfig {
@@ -168,7 +122,6 @@ pub fn open(inputs: DownloadInputs) -> Result<DownloadService, String> {
         player_cache: inputs.player_cache,
         max_concurrent: MAX_CONCURRENT,
         folder: Arc::new(move || download_folder(folder_settings.as_ref())),
-        dsp: Some(Arc::new(move || active_download_dsp(dsp_settings.as_ref()))),
         on_completed: Some(Arc::new(move |_, result| {
             let Some(file) = url::Url::parse(&result.uri).ok().and_then(|uri| uri.to_file_path().ok()) else {
                 completion_log.warn(&format!("a finished download has no file path: {}", result.uri), None);
@@ -572,12 +525,6 @@ pub fn download_browser_media(req: BrowserMediaRequest, window: &mut Window, cx:
                         }
                     }?;
 
-                    if let Some(dsp) = active_download_dsp(settings.as_ref())
-                        && let Some(ffmpeg_bin) = ym_ffmpeg::find_binary()
-                    {
-                        maybe_apply_browser_dsp(ffmpeg_bin, &result.1, dsp, &run_log).await;
-                    }
-
                     let index_path = result.1.clone();
                     let index_log = run_log.clone();
                     let _ = tokio::task::spawn_blocking(move || {
@@ -605,51 +552,6 @@ pub fn download_browser_media(req: BrowserMediaRequest, window: &mut Window, cx:
             });
         })
         .detach();
-}
-
-async fn maybe_apply_browser_dsp(
-    ffmpeg_bin: PathBuf,
-    target_path: &Path,
-    dsp: ym_download::DspSettings,
-    log: &Logger,
-) {
-    let Some(parent) = target_path.parent() else {
-        return;
-    };
-    let extension = target_path.extension().and_then(|ext| ext.to_str()).unwrap_or("mp4");
-    let work_dir = parent.join(format!(".ym-dsp-{}", uuid::Uuid::new_v4()));
-    if tokio::fs::create_dir_all(&work_dir).await.is_err() {
-        return;
-    }
-    let processed_path = work_dir.join(format!("processed.{extension}"));
-    let ffmpeg = ym_download::ffmpeg::Ffmpeg::new(ffmpeg_bin);
-    match ym_download::ffmpeg::apply_dsp_to_media_file(
-        &ffmpeg,
-        target_path,
-        &processed_path,
-        &work_dir,
-        extension,
-        dsp,
-    )
-    .await
-    {
-        Ok(true) => {
-            let backup_path = work_dir.join("orig.bak");
-            if tokio::fs::rename(target_path, &backup_path).await.is_ok() {
-                if tokio::fs::rename(&processed_path, target_path).await.is_err() {
-                    let _ = tokio::fs::rename(&backup_path, target_path).await;
-                    log.warn("browser DSP replace failed; kept original file", None);
-                }
-            } else {
-                log.warn("browser DSP backup move failed; kept original file", None);
-            }
-        }
-        Ok(false) => {}
-        Err(error) => {
-            log.warn("browser DSP pass failed; kept original file", Some(&error));
-        }
-    }
-    let _ = tokio::fs::remove_dir_all(&work_dir).await;
 }
 
 const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";

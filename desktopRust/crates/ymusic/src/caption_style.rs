@@ -26,12 +26,12 @@ const DEFAULT_TEXT: &str = "FFFFFF";
 const DEFAULT_BACKGROUND: &str = "000000";
 const DEFAULT_OPACITY: f32 = 0.55;
 const MIN_SCALE: f32 = 0.5;
-const MAX_SCALE: f32 = 3.;
+const MAX_SCALE: f32 = 2.;
 const TEXT_COLORS: [&str; 6] = ["FFFFFF", "FFEB3B", "76FF03", "18FFFF", "FF4081", "000000"];
 const BACKGROUND_COLORS: [&str; 5] = ["000000", "FFFFFF", "616161", "0D47A1", "FFEB3B"];
 /// The caption font at scale 1, and its line height.
-pub const BASE_TEXT: f32 = 24.;
-pub const BASE_LINE: f32 = 34.;
+pub const BASE_TEXT: f32 = 16.;
+pub const BASE_LINE: f32 = 24.;
 
 #[derive(Clone, Copy, PartialEq)]
 pub struct CaptionLook {
@@ -115,7 +115,7 @@ fn opacity_label(opacity: f32) -> String {
 /// A cue drawn the way the Now Playing overlay draws it.
 pub fn cue(text: impl IntoElement, look: CaptionLook) -> Div {
     div()
-        .px_3()
+        .px_2()
         .py(px(2.))
         .rounded(px(4.))
         .bg(look.background)

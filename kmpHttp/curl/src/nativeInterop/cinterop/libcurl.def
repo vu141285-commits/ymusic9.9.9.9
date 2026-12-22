@@ -1,0 +1,6 @@
+package = libcurl
+headers = curl/curl.h
+headerFilter = curl/*
+
+# Paths come from the build host's libcurl, located per target when the build copies this def
+# (HostNativeLibrary in buildSrc; search order in kmpHttp/ARCHITECTURE.md).

@@ -6,9 +6,9 @@
 ;
 ; Build input: AppSourceDir holds YMusic.exe, ffmpeg.exe and the libav / MinGW runtime DLLs.
 
-#define AppName "YouTube"
+#define AppName "YMusic"
 #define AppExeName "YMusic.exe"
-#define AppPublisher "YouTube"
+#define AppPublisher "YMusic"
 #define AppURL "https://ymusic.io"
 #define MediaProgId "YMusic.Media"
 ; The taskbar and the media flyout find the app's name and icon through the shortcut carrying it,
@@ -57,16 +57,12 @@ SignToolRetryCount=0
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 ; The JVM app's jlinked runtime and jars; an upgrade from it must not leave them behind.
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
-Type: files; Name: "{autodesktop}\YMusic.lnk"
-Type: files; Name: "{userdesktop}\YMusic.lnk"
-Type: files; Name: "{commondesktop}\YMusic.lnk"
-Type: files; Name: "{group}\YMusic.lnk"
 
 [Files]
 Source: "{#AppSourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

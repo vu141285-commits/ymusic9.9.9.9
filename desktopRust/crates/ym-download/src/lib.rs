@@ -1,7 +1,6 @@
 //! The offline download manager: a persistent task queue, SABR downloads via `ym-ytmedia`, and an
 //! ffmpeg mux into the user's download folder. Without ffmpeg only M4A is offered: the raw stream.
 
-pub mod dsp;
 pub mod error;
 pub mod ffmpeg;
 pub mod model;
@@ -16,7 +15,6 @@ pub mod store;
 pub mod streams;
 pub mod tags;
 
-pub use dsp::DspSettings;
 pub use error::DownloadError;
 pub use model::*;
 pub use service::{DownloadConfig, DownloadService};

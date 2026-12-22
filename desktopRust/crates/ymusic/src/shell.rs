@@ -76,41 +76,14 @@ const CHROME_OMNIBOX_ALT: usize = 11;
 const CHROME_OMNIBOX_SUBMIT: usize = 12;
 const CHROME_BROWSER_GOOGLE: usize = 13;
 const CHROME_BROWSER_BING: usize = 14;
-const CHROME_BROWSER_YOUTUBE: usize = 15;
-const CHROME_BROWSER_GEMINI: usize = 16;
-const CHROME_BROWSER_AISTUDIO: usize = 17;
-const CHROME_BROWSER_GITHUB: usize = 18;
-const CHROME_BROWSER_GROK: usize = 19;
-const CHROME_BROWSER_GITHUB_COPILOT: usize = 20;
-const CHROME_BROWSER_COPILOT: usize = 21;
-const CHROME_BROWSER_PINTEREST: usize = 22;
-const CHROME_BROWSER_YTMUSIC_WEB: usize = 23;
-const CHROME_BROWSER_FORWARD: usize = 24;
-
-#[derive(Clone, Debug)]
-struct BrowserTab {
-    id: u64,
-    url: String,
-    title: String,
-    loading: bool,
-}
 
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
-const ADBLOCK_ENABLED_KEY: &str = "browser.adblockEnabled";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
+const ADBLOCK_KEY: &str = "browser.adblock";
 const OMNIBOX_HISTORY_LIMIT: usize = 500;
 const OMNIBOX_SUGGEST_DEBOUNCE: Duration = Duration::from_millis(220);
-const YOUTUBE_HOME_URL: &str = "https://www.youtube.com";
 const GOOGLE_HOME_URL: &str = "https://www.google.com";
 const BING_HOME_URL: &str = "https://www.bing.com";
-const GEMINI_HOME_URL: &str = "https://gemini.google.com/app";
-const AI_STUDIO_HOME_URL: &str = "https://aistudio.google.com";
-const GITHUB_HOME_URL: &str = "https://github.com";
-const GROK_HOME_URL: &str = "https://grok.com/";
-const GITHUB_COPILOT_HOME_URL: &str = "https://github.com/copilot";
-const COPILOT_HOME_URL: &str = "https://copilot.com/";
-const PINTEREST_HOME_URL: &str = "https://www.pinterest.com/";
-const YTMUSIC_WEB_HOME_URL: &str = "https://music.youtube.com/";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
 
 /// The visible page's scroll container: the bars lift while it is scrolled from its top (the JVM
@@ -193,15 +166,6 @@ enum Section {
     Donate,
     Bing,
     Gmail,
-    Gemini,
-    AiStudio,
-    GitHub,
-    Grok,
-    GitHubCopilot,
-    Copilot,
-    Pinterest,
-    YtMusicWeb,
-    YouTube,
     Feedback,
 }
 
@@ -209,23 +173,10 @@ impl Section {
     const GROUPS: [&'static [Section]; 3] = [
         &[Section::Discover, Section::YtMusic, Section::Library],
         &[Section::PlayAgain, Section::Downloads, Section::Settings],
-        &[
-            Section::YouTube,
-            Section::YtMusicWeb,
-            Section::Pinterest,
-            Section::Bing,
-            Section::Gmail,
-            Section::Gemini,
-            Section::AiStudio,
-            Section::GitHub,
-            Section::Grok,
-            Section::GitHubCopilot,
-            Section::Copilot,
-            Section::Feedback,
-        ],
+        &[Section::Bing, Section::Gmail, Section::Feedback],
     ];
 
-    const ALL: [Section; 19] = [
+    const ALL: [Section; 10] = [
         Section::Discover,
         Section::YtMusic,
         Section::Library,
@@ -233,17 +184,8 @@ impl Section {
         Section::Downloads,
         Section::Settings,
         Section::Donate,
-        Section::YouTube,
-        Section::YtMusicWeb,
-        Section::Pinterest,
         Section::Bing,
         Section::Gmail,
-        Section::Gemini,
-        Section::AiStudio,
-        Section::GitHub,
-        Section::Grok,
-        Section::GitHubCopilot,
-        Section::Copilot,
         Section::Feedback,
     ];
 
@@ -269,17 +211,8 @@ impl Section {
             Section::Downloads => "downloads",
             Section::Settings => "settings",
             Section::Donate => "donate",
-            Section::YouTube => "youtube",
-            Section::YtMusicWeb => "ytmusic_web",
-            Section::Pinterest => "pinterest",
             Section::Bing => "bing",
             Section::Gmail => "gmail",
-            Section::Gemini => "gemini",
-            Section::AiStudio => "aistudio",
-            Section::GitHub => "github",
-            Section::Grok => "grok",
-            Section::GitHubCopilot => "github_copilot",
-            Section::Copilot => "copilot",
             Section::Feedback => "feedback",
         }
     }
@@ -290,17 +223,8 @@ impl Section {
 
     fn label(self) -> &'static str {
         match self {
-            Section::YouTube => "YouTube",
-            Section::YtMusicWeb => "YT Music Web",
-            Section::Pinterest => "Pinterest",
             Section::Bing => "Bing",
             Section::Gmail => "vu141285@gmail.com",
-            Section::Gemini => "Gemini AI",
-            Section::AiStudio => "AI Studio",
-            Section::GitHub => "GitHub",
-            Section::Grok => "Grok",
-            Section::GitHubCopilot => "GitHub Copilot",
-            Section::Copilot => "Copilot",
             other => t(match other {
                 Section::Discover => Str::SectionDiscover,
                 Section::YtMusic => Str::SectionYtMusic,
@@ -310,19 +234,7 @@ impl Section {
                 Section::Settings => Str::SectionSettings,
                 Section::Donate => Str::SectionDonate,
                 Section::Feedback => Str::SectionFeedback,
-                Section::YouTube
-                | Section::YtMusicWeb
-                | Section::Pinterest
-                | Section::Bing
-                | Section::Gmail
-                | Section::Gemini
-                | Section::AiStudio
-                | Section::GitHub
-                | Section::Grok
-                | Section::GitHubCopilot
-                | Section::Copilot => {
-                    unreachable!()
-                }
+                Section::Bing | Section::Gmail => unreachable!(),
             }),
         }
     }
@@ -336,17 +248,8 @@ impl Section {
             Section::Downloads => Icon::new(MaterialIcon::FileDownloadOutlined),
             Section::Settings => Icon::new(MaterialIcon::SettingsOutlined),
             Section::Donate => Icon::new(MaterialIcon::FavoriteBorderOutlined),
-            Section::YouTube => Icon::empty().path(crate::assets::YOUTUBE_ICON),
-            Section::YtMusicWeb => Icon::empty().path(crate::assets::YTMUSIC_WEB_ICON),
-            Section::Pinterest => Icon::empty().path(crate::assets::PINTEREST_ICON),
             Section::Bing => Icon::empty().path(crate::assets::BING_ICON),
             Section::Gmail => Icon::new(MaterialIcon::EmailOutlined),
-            Section::Gemini => Icon::empty().path(crate::assets::GEMINI_ICON),
-            Section::AiStudio => Icon::empty().path(crate::assets::AI_STUDIO_ICON),
-            Section::GitHub => Icon::empty().path(crate::assets::GITHUB_ICON),
-            Section::Grok => Icon::empty().path(crate::assets::GROK_ICON),
-            Section::GitHubCopilot => Icon::empty().path(crate::assets::GITHUB_COPILOT_ICON),
-            Section::Copilot => Icon::empty().path(crate::assets::COPILOT_ICON),
             Section::Feedback => auto_mirrored(MaterialIcon::ChatOutlined),
         }
     }
@@ -530,7 +433,6 @@ enum SoundDialog {
 enum OmniboxEngine {
     Google,
     Bing,
-    Gemini,
     YouTube,
     Music,
 }
@@ -540,7 +442,6 @@ impl OmniboxEngine {
         match self {
             Self::Google => "google",
             Self::Bing => "bing",
-            Self::Gemini => "gemini",
             Self::YouTube => "youtube",
             Self::Music => "music",
         }
@@ -549,7 +450,6 @@ impl OmniboxEngine {
     fn from_key(key: &str) -> Self {
         match key {
             "bing" => Self::Bing,
-            "gemini" => Self::Gemini,
             "youtube" => Self::YouTube,
             "music" => Self::Music,
             _ => Self::Google,
@@ -559,8 +459,7 @@ impl OmniboxEngine {
     fn next(self) -> Self {
         match self {
             Self::Google => Self::Bing,
-            Self::Bing => Self::Gemini,
-            Self::Gemini => Self::YouTube,
+            Self::Bing => Self::YouTube,
             Self::YouTube => Self::Music,
             Self::Music => Self::Google,
         }
@@ -570,7 +469,6 @@ impl OmniboxEngine {
         match self {
             Self::Google => "Google",
             Self::Bing => "Bing",
-            Self::Gemini => "Gemini",
             Self::YouTube => "YouTube",
             Self::Music => "YT Music",
         }
@@ -584,9 +482,6 @@ impl OmniboxEngine {
             }
             Self::Bing => {
                 if vi { "Tìm kiếm trên Bing hoặc nhập URL" } else { "Search Bing or type a URL" }.into()
-            }
-            Self::Gemini => {
-                if vi { "Hỏi Gemini AI hoặc nhập URL" } else { "Ask Gemini AI or type a URL" }.into()
             }
             Self::YouTube => t(Str::SearchYoutube).into(),
             Self::Music => t(Str::YtmusicSearchHint).into(),
@@ -697,15 +592,8 @@ pub struct Shell {
     omnibox_bounds: std::rc::Rc<Cell<Bounds<Pixels>>>,
     _omnibox_sub: Subscription,
     browser_open: bool,
-    browser_fullscreen: bool,
-    browser_sidebar_shown: bool,
-    browser_tabs: Vec<BrowserTab>,
-    active_browser_tab: Option<u64>,
-    next_browser_tab_id: u64,
     browser: BrowserHost,
     browser_bounds: std::rc::Rc<Cell<Bounds<Pixels>>>,
-    browser_cookie_sync_in_flight: bool,
-    browser_cookie_sig: Option<u64>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -866,19 +754,9 @@ impl Shell {
         };
         let omnibox = cx.new(|cx| InputState::new(window, cx).placeholder(omnibox_engine.placeholder()));
         let omnibox_sub = Self::subscribe_omnibox(&omnibox, window, cx);
-        let adblock_enabled = settings
-            .get_raw(ADBLOCK_ENABLED_KEY)
-            .ok()
-            .flatten()
-            .and_then(|raw| raw.parse::<bool>().ok())
-            .unwrap_or(true);
         let mut browser = BrowserHost::new();
-        browser.set_adblock_enabled(adblock_enabled);
-        if let Ok(cookies) = cx.global::<AppGraph>().cookies.export_all()
-            && !cookies.is_empty()
-        {
-            browser.set_seed_cookies(cookies);
-        }
+        let adblock_on = settings.get_raw(ADBLOCK_KEY).ok().flatten().is_none_or(|raw| raw != "false");
+        browser.set_adblock_enabled(adblock_on);
         if let Some(mut browser_events) = browser.take_receiver() {
             cx.spawn_in(window, async move |this, cx| {
                 use futures::StreamExt;
@@ -926,15 +804,8 @@ impl Shell {
             omnibox_bounds: std::rc::Rc::new(Cell::new(Bounds::default())),
             _omnibox_sub: omnibox_sub,
             browser_open: false,
-            browser_fullscreen: false,
-            browser_sidebar_shown: false,
-            browser_tabs: Vec::new(),
-            active_browser_tab: None,
-            next_browser_tab_id: 1,
             browser,
             browser_bounds: std::rc::Rc::new(Cell::new(Bounds::default())),
-            browser_cookie_sync_in_flight: false,
-            browser_cookie_sig: None,
             section,
             discover_tab,
             music_tab,
@@ -1849,16 +1720,8 @@ impl Shell {
                 root.update(cx, |root, cx| root.reload(cx));
             }
         }
-        if signed_in {
-            if let Ok(cookies) = cx.global::<AppGraph>().cookies.export_all() {
-                self.browser.set_seed_cookies(cookies);
-            }
-            if let Some(downloads) = &self.downloads {
-                downloads.update(cx, |downloads, _| downloads.signed_in());
-            }
-        } else {
-            self.browser_cookie_sig = None;
-            self.browser.clear_google_cookies();
+        if signed_in && let Some(downloads) = &self.downloads {
+            downloads.update(cx, |downloads, _| downloads.signed_in());
         }
     }
 
@@ -1996,7 +1859,6 @@ impl Shell {
             let fetch = cx.update(|cx| {
                 on_core(cx, async move {
                     match mode {
-                        OmniboxEngine::Gemini => Ok(Vec::new()),
                         OmniboxEngine::Music => engine.music_search_suggestions(&trimmed, &log).await,
                         OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::YouTube => {
                             engine.search_suggestions(&trimmed, &log).await
@@ -2039,7 +1901,7 @@ impl Shell {
             .or_else(|| Some(crate::data_files::release_data_dir().join("webview2")))
     }
 
-    fn navigate_browser_now(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_in_browser(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
         if !BrowserHost::is_supported() {
             cx.open_url(&url);
             return;
@@ -2051,212 +1913,12 @@ impl Shell {
         if !self.omnibox.focus_handle(cx).is_focused(window) {
             self.omnibox.update(cx, |state, cx| state.set_value(url.clone(), window, cx));
         }
-        if let Ok(cookies) = cx.global::<AppGraph>().cookies.export_all()
-            && !cookies.is_empty()
-        {
-            self.browser.set_seed_cookies(cookies);
-        }
         self.browser.navigate(url, Self::browser_data_dir(cx), window);
         cx.notify();
     }
 
-    fn open_in_browser(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
-        if !BrowserHost::is_supported() {
-            cx.open_url(&url);
-            return;
-        }
-        if self.browser_open
-            && let Some(active_id) = self.active_browser_tab
-            && let Some(tab) = self.browser_tabs.iter_mut().find(|t| t.id == active_id)
-        {
-            tab.url = url.clone();
-            tab.loading = true;
-            self.navigate_browser_now(url, window, cx);
-            return;
-        }
-        self.open_url_in_new_tab(url, window, cx);
-    }
-
-    fn open_url_in_new_tab(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
-        if !BrowserHost::is_supported() {
-            cx.open_url(&url);
-            return;
-        }
-        let id = self.next_browser_tab_id;
-        self.next_browser_tab_id += 1;
-        self.browser_tabs.push(BrowserTab {
-            id,
-            url: url.clone(),
-            title: String::new(),
-            loading: true,
-        });
-        self.active_browser_tab = Some(id);
-        self.navigate_browser_now(url, window, cx);
-    }
-
-    fn open_new_browser_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.open_url_in_new_tab(GOOGLE_HOME_URL.to_owned(), window, cx);
-        let handle = self.omnibox.focus_handle(cx);
-        self.omnibox.update(cx, |state, cx| state.focus(window, cx));
-        if !self.omnibox.read(cx).value().is_empty() {
-            handle.dispatch_action(&SelectAll, window, cx);
-        }
-        cx.notify();
-    }
-
-    fn switch_browser_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab_url) = self.browser_tabs.iter().find(|t| t.id == id).map(|t| t.url.clone()) else {
-            return;
-        };
-        self.active_browser_tab = Some(id);
-        self.browser_open = true;
-        self.omnibox_open = false;
-        self.drawer_open = false;
-        self.now_playing_open = false;
-        if !self.omnibox.focus_handle(cx).is_focused(window) {
-            self.omnibox.update(cx, |state, cx| state.set_value(tab_url.clone(), window, cx));
-        }
-        if self.browser.url() != tab_url {
-            self.navigate_browser_now(tab_url, window, cx);
-        } else {
-            cx.notify();
-        }
-    }
-
-    fn close_browser_tab(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(idx) = self.browser_tabs.iter().position(|t| t.id == id) else {
-            return;
-        };
-        self.browser_tabs.remove(idx);
-        if self.active_browser_tab == Some(id) {
-            if self.browser_tabs.is_empty() {
-                self.active_browser_tab = None;
-                self.close_browser(cx);
-                return;
-            }
-            let next_idx = idx.min(self.browser_tabs.len() - 1);
-            let next_id = self.browser_tabs[next_idx].id;
-            self.switch_browser_tab(next_id, window, cx);
-            return;
-        }
-        cx.notify();
-    }
-
-    fn close_all_browser_tabs(&mut self, cx: &mut Context<Self>) {
-        self.browser_tabs.clear();
-        self.active_browser_tab = None;
-        self.close_browser(cx);
-    }
-
-    fn ask_gemini(&mut self, prompt: String, window: &mut Window, cx: &mut Context<Self>) {
-        let trimmed = prompt.trim().to_owned();
-        if !trimmed.is_empty() {
-            self.browser.set_pending_gemini_prompt(trimmed);
-        }
-        self.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
-    }
-
-    fn ask_gemini_about_current_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let vi = ym_i18n::current_locale().starts_with("vi");
-        let current_url = unwrap_google_redirect(self.browser.url());
-        let title = self.browser.title().trim().to_owned();
-        let prompt = if is_youtube_url(&current_url) {
-            if vi {
-                if title.is_empty() {
-                    format!("Hãy tóm tắt nội dung video YouTube này bằng tiếng Việt: {current_url}")
-                } else {
-                    format!("Hãy tóm tắt nội dung video YouTube \"{title}\" ({current_url}) bằng tiếng Việt.")
-                }
-            } else if title.is_empty() {
-                format!("Summarize this YouTube video: {current_url}")
-            } else {
-                format!("Summarize this YouTube video \"{title}\" ({current_url}).")
-            }
-        } else if !current_url.is_empty() {
-            if vi {
-                if title.is_empty() {
-                    format!("Hãy tóm tắt và giải thích nội dung trang này bằng tiếng Việt: {current_url}")
-                } else {
-                    format!("Hãy tóm tắt và giải thích trang \"{title}\" ({current_url}) bằng tiếng Việt.")
-                }
-            } else if title.is_empty() {
-                format!("Summarize and explain this page: {current_url}")
-            } else {
-                format!("Summarize and explain \"{title}\" ({current_url}).")
-            }
-        } else {
-            String::new()
-        };
-        self.ask_gemini(prompt, window, cx);
-    }
-
     fn on_browser_event(&mut self, event: BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if let BrowserEvent::CookiesCaptured(cookies) = event {
-            self.sync_cookies_from_browser(cookies, cx);
-            return;
-        }
-        if let BrowserEvent::CaptureLinkRequested = event {
-            self.download_from_browser(window, cx);
-            return;
-        }
-        if let BrowserEvent::NewDownloadRequested = event {
-            self.open_new_download_dialog_from_browser(window, cx);
-            return;
-        }
-        if let BrowserEvent::DspChanged(dsp) = event {
-            let graph = cx.global::<AppGraph>();
-            let (settings, log) = (graph.settings.clone(), graph.log.fork("dsp"));
-            graph.tokio.spawn_blocking(move || crate::downloads::save_browser_dsp(settings.as_ref(), dsp, &log));
-            return;
-        }
-        if let BrowserEvent::RecordingFinished(ref outcome) = event {
-            let vi = ym_i18n::current_locale().starts_with("vi");
-            let msg = match outcome {
-                Ok(path) => {
-                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("video.webm");
-                    if vi {
-                        format!("FetchV: Đã lưu video {name}")
-                    } else {
-                        format!("FetchV: Saved recording {name}")
-                    }
-                }
-                Err(err) => {
-                    if vi {
-                        format!("FetchV: Ghi hình thất bại ({err})")
-                    } else {
-                        format!("FetchV: Recording failed ({err})")
-                    }
-                }
-            };
-            window.push_notification(msg, cx);
-        }
-        if let BrowserEvent::NewWindow(ref popup_url) = event
-            && !popup_url.trim().is_empty()
-        {
-            let id = self.next_browser_tab_id;
-            self.next_browser_tab_id += 1;
-            self.browser_tabs.push(BrowserTab {
-                id,
-                url: popup_url.clone(),
-                title: String::new(),
-                loading: true,
-            });
-            self.active_browser_tab = Some(id);
-            self.browser_open = true;
-        }
-        let nav_url = self.browser.handle_event(event);
-        if let Some(active_id) = self.active_browser_tab
-            && let Some(tab) = self.browser_tabs.iter_mut().find(|t| t.id == active_id)
-        {
-            if !self.browser.url().is_empty() {
-                tab.url = self.browser.url().to_owned();
-            }
-            if !self.browser.title().trim().is_empty() {
-                tab.title = self.browser.title().to_owned();
-            }
-            tab.loading = self.browser.is_loading();
-        }
-        if let Some(url) = nav_url
+        if let Some(url) = self.browser.handle_event(event)
             && self.browser_open
             && !self.omnibox_open
             && !self.omnibox.focus_handle(cx).is_focused(window)
@@ -2266,213 +1928,23 @@ impl Shell {
         cx.notify();
     }
 
-    fn sync_cookies_from_browser(&mut self, captured: Vec<ym_signin::SessionCookie>, cx: &mut Context<Self>) {
-        if self.guest || self.browser_cookie_sync_in_flight {
-            return;
-        }
-        let cookies = with_mirrored_gaia_cookies(captured);
-        if !ym_signin::looks_signed_in(&cookies) {
-            return;
-        }
-        let sig = browser_cookie_signature(&cookies);
-        if self.browser_cookie_sig == Some(sig) {
-            return;
-        }
-        self.browser_cookie_sync_in_flight = true;
-        let signed_in = AccountController::global(cx).read(cx).signed_in;
-        let graph = cx.global::<AppGraph>();
-        let (jar, engines, log) = (graph.cookies.clone(), graph.engines.clone(), graph.log.fork("browser-cookies"));
-        let task = on_core(cx, async move {
-            let existing = tokio::task::spawn_blocking({
-                let jar = jar.clone();
-                move || jar.export_all().unwrap_or_default()
-            })
-            .await
-            .unwrap_or_default();
-
-            if signed_in && same_auth_identity(&existing, &cookies) {
-                let mut to_save = Vec::new();
-                for cookie in &cookies {
-                    let domain = ym_signin::import_domain(cookie);
-                    let already_matches = existing.iter().any(|old| {
-                        old.name == cookie.name
-                            && old.value == cookie.value
-                            && old.domain.trim_start_matches('.').eq_ignore_ascii_case(domain)
-                    });
-                    if !already_matches {
-                        to_save.push(cookie.clone());
-                    }
-                }
-                if !to_save.is_empty() {
-                    let jar_write = jar.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        for cookie in &to_save {
-                            if let Ok(url) = url::Url::parse(&format!("https://{}/", ym_signin::import_domain(cookie))) {
-                                let _ = jar_write.save_from_response(&url, &[ym_signin::to_set_cookie(cookie)]);
-                            }
-                        }
-                    })
-                    .await;
-                }
-                let updated = tokio::task::spawn_blocking(move || jar.export_all().unwrap_or_default())
-                    .await
-                    .unwrap_or_default();
-                return (false, Some(sig), updated);
-            }
-
-            let ok = crate::signin::sign_in_with_cookies(cookies, jar.clone(), engines, &log).await.is_ok();
-            let updated = tokio::task::spawn_blocking(move || jar.export_all().unwrap_or_default())
-                .await
-                .unwrap_or_default();
-            (ok, ok.then_some(sig), updated)
-        });
-        cx.spawn(async move |this, cx| {
-            let result = task.await;
-            this.update(cx, |shell, cx| {
-                shell.browser_cookie_sync_in_flight = false;
-                if let Some((trigger_login, saved_sig, updated_cookies)) = result {
-                    if let Some(s) = saved_sig {
-                        shell.browser_cookie_sig = Some(s);
-                    }
-                    if !updated_cookies.is_empty() {
-                        shell.browser.set_seed_cookies(updated_cookies);
-                    }
-                    if trigger_login {
-                        AccountController::global(cx).update(cx, |controller, cx| controller.on_login_complete(cx));
-                    }
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    pub(crate) fn apply_imported_browser_cookies(
-        &mut self,
-        stored_cookies: Vec<ym_engine::StoredCookie>,
-        sig: u64,
-        refresh_account: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.browser_cookie_sig = Some(sig);
-        self.browser.import_cookies(stored_cookies);
-        if refresh_account {
-            AccountController::global(cx).update(cx, |controller, cx| controller.on_login_complete(cx));
-        }
-        if self.browser_open {
-            self.browser.reload();
-        }
-        cx.notify();
-    }
-
-    fn open_cookie_import_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let current_url = self.browser.url().to_owned();
-        crate::browser_cookie_dialog::BrowserCookieImportDialog::open(current_url, window, cx);
-    }
-
     pub(super) fn close_browser(&mut self, cx: &mut Context<Self>) {
         if !self.browser_open {
             return;
         }
         self.browser_open = false;
-        self.browser_fullscreen = false;
-        self.browser_bounds.set(Bounds::default());
         self.browser.hide();
         cx.notify();
     }
 
-    fn fetchv_blob_hook(&self, cx: &Context<Self>) -> crate::browser_download_dialog::FetchvBlobHook {
-        let shell = cx.entity().downgrade();
-        crate::browser_download_dialog::FetchvBlobHook {
-            can_record: self.browser.can_record_blob(),
-            is_recording: self.browser.is_recording(),
-            on_toggle: std::sync::Arc::new(move |window, cx| {
-                let _ = shell.update(cx, |shell, cx| shell.toggle_fetchv_recording(window, cx));
-            }),
+    fn toggle_browser_adblock(&mut self, cx: &mut Context<Self>) {
+        let next = !self.browser.adblock_enabled();
+        self.browser.set_adblock_enabled(next);
+        persist_setting(cx, ADBLOCK_KEY, next.to_string());
+        if self.browser_open {
+            self.browser.reload();
         }
-    }
-
-    fn toggle_fetchv_recording(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let vi = ym_i18n::current_locale().starts_with("vi");
-        if self.browser.is_recording() {
-            self.browser.stop_recording();
-            window.push_notification(
-                if vi {
-                    "FetchV: Đang hoàn tất và lưu video..."
-                } else {
-                    "FetchV: Finishing and saving recording..."
-                },
-                cx,
-            );
-            cx.notify();
-            return;
-        }
-        let stem = clean_browser_media_title(self.browser.title(), "fetchv-video");
-        let folder = crate::downloads::usable_download_folder(window, cx);
-        let shell = cx.entity().downgrade();
-        window
-            .spawn(cx, async move |cx| {
-                let Some(folder) = folder.await else {
-                    return;
-                };
-                let _ = cx.update(|window, cx| {
-                    let _ = shell.update(cx, |shell, cx| {
-                        shell.browser.start_recording(folder, stem);
-                        window.push_notification(
-                            if vi {
-                                "FetchV: Đang ghi video đang phát — nhấn lại REC để lưu"
-                            } else {
-                                "FetchV: Recording playing video — click REC again to save"
-                            },
-                            cx,
-                        );
-                        cx.notify();
-                    });
-                });
-            })
-            .detach();
-    }
-
-    fn open_new_download_dialog_from_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser.probe_media();
-        let current_url = unwrap_google_redirect(self.browser.url());
-        let browser_title = self.browser.title().to_owned();
-        let non_yt_streams: Vec<crate::downloads::BrowserMediaRequest> = self
-            .browser
-            .detected_streams()
-            .iter()
-            .filter(|media| !media.is_youtube())
-            .map(|media| {
-                let title = clean_browser_media_title(
-                    if media.title.trim().is_empty() { &browser_title } else { &media.title },
-                    "video",
-                );
-                let referer = (!current_url.is_empty()).then(|| current_url.clone());
-                let cookies = (!media.cookies.trim().is_empty()).then(|| media.cookies.clone());
-                crate::downloads::BrowserMediaRequest {
-                    url: media.url.clone(),
-                    audio_url: None,
-                    title,
-                    kind: media.kind,
-                    referer,
-                    cookies,
-                }
-            })
-            .collect();
-        let referer = (!current_url.is_empty()).then_some(current_url);
-        let default_title = non_yt_streams
-            .first()
-            .map(|s| s.title.clone())
-            .unwrap_or_else(|| clean_browser_media_title(&browser_title, "video"));
-        let blob_hook = Some(self.fetchv_blob_hook(cx));
-        crate::browser_download_dialog::BrowserStreamPicker::open_with_fetchv(
-            non_yt_streams,
-            default_title,
-            referer,
-            blob_hook,
-            window,
-            cx,
-        );
+        cx.notify();
     }
 
     fn download_from_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -2529,12 +2001,10 @@ impl Shell {
                 .first()
                 .map(|s| s.title.clone())
                 .unwrap_or_else(|| clean_browser_media_title(&browser_title, "video"));
-            let blob_hook = Some(self.fetchv_blob_hook(cx));
-            crate::browser_download_dialog::BrowserStreamPicker::open_with_fetchv(
+            crate::browser_download_dialog::BrowserStreamPicker::open(
                 non_yt_streams,
                 default_title,
                 referer,
-                blob_hook,
                 window,
                 cx,
             );
@@ -2630,12 +2100,10 @@ impl Shell {
         self.browser.probe_media();
         let referer = (!current_url.is_empty()).then_some(current_url);
         let default_title = clean_browser_media_title(&browser_title, "video");
-        let blob_hook = Some(self.fetchv_blob_hook(cx));
-        crate::browser_download_dialog::BrowserStreamPicker::open_with_fetchv(
+        crate::browser_download_dialog::BrowserStreamPicker::open(
             Vec::new(),
             default_title,
             referer,
-            blob_hook,
             window,
             cx,
         );
@@ -2654,10 +2122,6 @@ impl Shell {
                 self.open_in_browser(BING_HOME_URL.to_owned(), window, cx);
                 return;
             }
-            if engine == OmniboxEngine::Gemini {
-                self.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
-                return;
-            }
             cx.notify();
             return;
         }
@@ -2666,9 +2130,7 @@ impl Shell {
         self.save_omnibox_history(history, cx);
         self.omnibox.update(cx, |state, cx| state.set_value(query.clone(), window, cx));
         if let Some(url) = parse_web_url(&query) {
-            if !matches!(engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini)
-                && is_youtube_url(&url)
-            {
+            if !matches!(engine, OmniboxEngine::Google | OmniboxEngine::Bing) && is_youtube_url(&url) {
                 self.open_link(url, window, cx);
             } else {
                 self.open_in_browser(url, window, cx);
@@ -2684,10 +2146,6 @@ impl Shell {
             OmniboxEngine::Bing => {
                 let encoded: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
                 self.open_in_browser(format!("https://www.bing.com/search?q={encoded}"), window, cx);
-                return;
-            }
-            OmniboxEngine::Gemini => {
-                self.ask_gemini(query, window, cx);
                 return;
             }
             OmniboxEngine::YouTube => self.search_online(query, window, cx),
@@ -2779,8 +2237,6 @@ impl Shell {
 
     fn select_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.browser_open = false;
-        self.browser_fullscreen = false;
-        self.browser_bounds.set(Bounds::default());
         self.browser.hide();
         self.now_playing_open = false;
         self.drawer_open = false;
@@ -2826,18 +2282,7 @@ impl Shell {
                 page(self.feedback.get_or_insert_with(|| cx.new(|_| FeedbackView::new())).clone(), window)
             }
             Section::Settings => page(self.settings_view(cx), window),
-            Section::Donate
-            | Section::YouTube
-            | Section::Gmail
-            | Section::Bing
-            | Section::Gemini
-            | Section::AiStudio
-            | Section::GitHub
-            | Section::Grok
-            | Section::GitHubCopilot
-            | Section::Copilot
-            | Section::Pinterest
-            | Section::YtMusicWeb => div().into_any_element(),
+            Section::Donate | Section::Gmail | Section::Bing => div().into_any_element(),
         }
     }
 
@@ -2851,18 +2296,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.browser_open {
-            let browser_pane = self.render_browser_pane(overlay_open, cx);
-            if self.browser_fullscreen {
-                return div().size_full().child(browser_pane).into_any_element();
-            }
-            let tab_strip = self.render_browser_tab_strip(rail_mode, cx);
             let browser_bar = self.render_browser_bar(wide, window, cx);
-            let bookmarks_bar = self.render_bookmarks_bar(cx);
+            let browser_pane = self.render_browser_pane(overlay_open, cx);
             return v_flex()
                 .size_full()
-                .child(tab_strip)
                 .child(browser_bar)
-                .child(bookmarks_bar)
                 .child(div().flex_1().min_h_0().child(browser_pane))
                 .into_any_element();
         }
@@ -2872,13 +2310,7 @@ impl Shell {
             Some(Layer::Search(search)) => !search.read(cx).editing(),
             _ => true,
         };
-        let top_chrome = show_browser_bar.then(|| {
-            v_flex()
-                .w_full()
-                .child(self.render_browser_tab_strip(rail_mode, cx))
-                .child(self.render_browser_bar(wide, window, cx))
-                .child(self.render_bookmarks_bar(cx))
-        });
+        let browser_bar = show_browser_bar.then(|| self.render_browser_bar(wide, window, cx));
         let body = match top {
             Some(Layer::Search(search)) => {
                 let search = search.clone();
@@ -2942,7 +2374,7 @@ impl Shell {
         };
         v_flex()
             .size_full()
-            .children(top_chrome)
+            .children(browser_bar)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
@@ -2951,6 +2383,211 @@ impl Shell {
         let theme = cx.theme().clone();
         let vi = ym_i18n::current_locale().starts_with("vi");
         let current_url = self.browser.url().to_owned();
+        let unwrapped_url = unwrap_google_redirect(&current_url);
+        let detected = self.browser.detected_media().cloned();
+        let yt_action_url = if is_youtube_url(&unwrapped_url) {
+            Some(unwrapped_url)
+        } else {
+            detected.as_ref().filter(|media| media.is_youtube()).map(|media| media.url.clone())
+        };
+        let is_yt = yt_action_url.is_some();
+        let can_download = is_yt || detected.is_some();
+        let loading = self.browser.is_loading() || matches!(self.browser.status(), BrowserStatus::Starting);
+        let page_title = if !self.browser.title().is_empty() {
+            self.browser.title().to_owned()
+        } else {
+            current_url.clone()
+        };
+
+        let forward_icon = Icon::new(MaterialIcon::ArrowBack)
+            .transform(Transformation::scale(size(if ym_i18n::is_rtl() { 1. } else { -1. }, 1.)));
+        let wv_back = sized_action_icon(
+            "wv-back",
+            auto_mirrored(MaterialIcon::ArrowBack),
+            if vi { "Trang trước" } else { "Back" },
+            18.,
+            30.,
+        )
+        .disabled(!self.browser.can_go_back())
+        .on_click(cx.listener(|shell, _, _, cx| {
+            shell.browser.go_back();
+            cx.notify();
+        }));
+        let wv_forward = sized_action_icon(
+            "wv-forward",
+            forward_icon,
+            if vi { "Trang sau" } else { "Forward" },
+            18.,
+            30.,
+        )
+        .disabled(!self.browser.can_go_forward())
+        .on_click(cx.listener(|shell, _, _, cx| {
+            shell.browser.go_forward();
+            cx.notify();
+        }));
+        let wv_reload = sized_action_icon(
+            "wv-reload",
+            MaterialIcon::RefreshOutlined,
+            t(Str::Reload),
+            18.,
+            30.,
+        )
+        .on_click(cx.listener(|shell, _, _, cx| {
+            shell.browser.reload();
+            cx.notify();
+        }));
+
+        let ext_url = current_url.clone();
+        let open_ext_btn = sized_action_icon(
+            "wv-open-external",
+            MaterialIcon::OpenInNewOutlined,
+            if vi { "Mở bằng trình duyệt ngoài" } else { "Open in external browser" },
+            17.,
+            30.,
+        )
+        .on_click(move |_, _, cx| cx.open_url(&ext_url));
+
+        let close_btn = sized_action_icon(
+            "wv-close",
+            MaterialIcon::Close,
+            if vi { "Đóng trình duyệt (quay về YMusic)" } else { "Close browser" },
+            18.,
+            30.,
+        )
+        .on_click(cx.listener(|shell, _, _, cx| shell.close_browser(cx)));
+
+        let adblock_on = self.browser.adblock_enabled();
+        let blocked_total = self.browser.blocked_count();
+        let adblock_label: SharedString = if vi {
+            if adblock_on {
+                if blocked_total > 0 { format!("Chặn QC · {blocked_total}") } else { "Chặn QC: Bật".to_owned() }
+            } else {
+                "Chặn QC: Tắt".to_owned()
+            }
+        } else if adblock_on {
+            if blocked_total > 0 { format!("AdBlock · {blocked_total}") } else { "AdBlock: On".to_owned() }
+        } else {
+            "AdBlock: Off".to_owned()
+        }
+        .into();
+        let adblock_tip: SharedString = if vi {
+            if adblock_on {
+                format!("Đang chặn quảng cáo (đã chặn {blocked_total} mục) — Bấm để tắt")
+            } else {
+                "Đang tắt chặn quảng cáo — Bấm để bật".to_owned()
+            }
+        } else if adblock_on {
+            format!("Ad blocker enabled ({blocked_total} blocked) — Click to disable")
+        } else {
+            "Ad blocker disabled — Click to enable".to_owned()
+        }
+        .into();
+        let adblock_icon_color: Hsla = if adblock_on { rgb(0x22C55E).into() } else { theme.muted_foreground };
+        let adblock_btn = {
+            let btn = Button::new("wv-adblock")
+                .small()
+                .rounded(ButtonRounded::Size(px(999.)))
+                .tooltip(adblock_tip.clone())
+                .accessibility_label(adblock_tip)
+                .on_click(cx.listener(|shell, _, _, cx| shell.toggle_browser_adblock(cx)))
+                .child(
+                    h_flex()
+                        .gap(px(5.))
+                        .items_center()
+                        .child(
+                            Icon::new(if adblock_on {
+                                MaterialIcon::CheckCircleRounded
+                            } else {
+                                MaterialIcon::RemoveCircleOutlineOutlined
+                            })
+                            .size(px(14.))
+                            .text_color(adblock_icon_color),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(if adblock_on { theme.foreground } else { theme.muted_foreground })
+                                .child(adblock_label),
+                        ),
+                );
+            if adblock_on { btn.outline() } else { btn.ghost() }
+        };
+
+        let yt_url = yt_action_url.unwrap_or_default();
+        let sub_bar = h_flex()
+            .w_full()
+            .h(px(38.))
+            .px_3()
+            .gap_2()
+            .items_center()
+            .bg(chrome_tone(cx))
+            .border_b_1()
+            .border_color(theme.border.opacity(0.6))
+            .child(h_flex().gap(px(2.)).items_center().child(wv_back).child(wv_forward).child(wv_reload))
+            .child(
+                h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_2()
+                    .items_center()
+                    .when(loading, |row| row.child(Spinner::new().small()))
+                    .child(div().flex_1().min_w_0().truncate().text_xs().font_medium().child(page_title)),
+            )
+            .child({
+                let stream_count = self
+                    .browser
+                    .detected_streams()
+                    .iter()
+                    .filter(|media| !media.is_youtube())
+                    .count();
+                let dl_label = if !is_yt && stream_count > 0 {
+                    if vi { format!("Tải video ({stream_count})") } else { format!("Download ({stream_count})") }
+                } else if vi {
+                    "Tải video".to_owned()
+                } else {
+                    "Download".to_owned()
+                };
+                let dl_tip: SharedString = if can_download {
+                    if vi {
+                        "Chọn chất lượng và tải video/nhạc (M3U8 / HLS / MP4)"
+                    } else {
+                        "Choose quality and download video or audio"
+                    }
+                } else if vi {
+                    "Bắt luồng hoặc dán link M3U8 / HLS / MP4 để tải"
+                } else {
+                    "Detect streams or paste M3U8 / HLS / MP4 URL"
+                }
+                .into();
+                let btn = Button::new("wv-download")
+                    .small()
+                    .rounded(ButtonRounded::Size(px(999.)))
+                    .tooltip(dl_tip.clone())
+                    .accessibility_label(dl_tip)
+                    .icon(Icon::new(MaterialIcon::Download))
+                    .label(dl_label)
+                    .on_click(cx.listener(|shell, _, window, cx| {
+                        shell.download_from_browser(window, cx);
+                    }));
+                if can_download { btn.primary() } else { btn.outline() }
+            })
+            .when(is_yt, |bar| {
+                bar.child(
+                    Button::new("wv-open-ymusic")
+                        .outline()
+                        .small()
+                        .rounded(ButtonRounded::Size(px(999.)))
+                        .icon(Icon::new(MaterialIcon::PlayCircleOutline))
+                        .label(if vi { "Mở trong YMusic" } else { "Open in YMusic" })
+                        .on_click(cx.listener(move |shell, _, window, cx| {
+                            shell.open_link(yt_url.clone(), window, cx);
+                        })),
+                )
+            })
+            .child(adblock_btn)
+            .child(open_ext_btn)
+            .child(close_btn);
 
         let stored_bounds = self.browser_bounds.clone();
         let tracker = canvas(
@@ -3037,278 +2674,38 @@ impl Shell {
             div().size_full().into_any_element()
         };
 
-        div()
+        v_flex()
             .size_full()
-            .relative()
-            .bg(theme.background)
-            .child(tracker)
-            .child(viewport_content)
-            .into_any_element()
-    }
-
-    fn render_browser_tab_strip(&self, rail_mode: bool, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let vi = ym_i18n::current_locale().starts_with("vi");
-
-        let sidebar_btn = sized_action_icon(
-            "wv-toggle-sidebar",
-            MaterialIcon::Menu,
-            if vi { "Hiện / ẩn thanh bên YouTube" } else { "Toggle sidebar" },
-            17.,
-            28.,
-        )
-        .on_click(cx.listener(move |shell, _, window, cx| {
-            if !rail_mode {
-                shell.drawer_open = !shell.drawer_open;
-            } else if shell.browser_open {
-                shell.browser_sidebar_shown = !shell.browser_sidebar_shown;
-            } else {
-                let rail_starts_open = f32::from(window.viewport_size().width) >= 1200.;
-                let expanded = shell.rail_toggled.unwrap_or(rail_starts_open);
-                shell.toggle_rail(expanded, cx);
-                return;
-            }
-            cx.notify();
-        }));
-
-        let chrome_px = (15. * self.scale_factor).round() as u32;
-        let chrome_logo_img = crate::assets::chrome_logo(chrome_px, cx);
-        let chrome_tip: SharedString = if vi {
-            "Trình duyệt Chrome — Mở tab mới (Ctrl+T)"
-        } else {
-            "Chrome Browser — New tab (Ctrl+T)"
-        }
-        .into();
-        let chrome_badge_btn = Button::new("browser-chrome-badge")
-            .outline()
-            .h(px(26.))
-            .px(px(8.))
-            .rounded(ButtonRounded::Size(px(999.)))
-            .tooltip(chrome_tip.clone())
-            .accessibility_label(chrome_tip)
-            .on_click(cx.listener(|shell, _, window, cx| {
-                shell.open_new_browser_tab(window, cx);
-            }))
-            .child(
-                h_flex()
-                    .gap(px(5.))
-                    .items_center()
-                    .children(chrome_logo_img.map(|img| img.size(px(15.)).flex_shrink_0()))
-                    .child(div().text_xs().font_semibold().text_color(theme.foreground).child("Chrome")),
-            );
-
-        let yt_tab_active = !self.browser_open;
-        let yt_app_tab = h_flex()
-            .id("browser-tab-yt-app")
-            .h(px(32.))
-            .px(px(10.))
-            .gap(px(6.))
-            .rounded_t(px(10.))
-            .flex_shrink_0()
-            .items_center()
-            .cursor_pointer()
-            .when(yt_tab_active, |tab| {
-                tab.bg(theme.background)
-                    .border_t_1()
-                    .border_l_1()
-                    .border_r_1()
-                    .border_color(theme.border.opacity(0.75))
-            })
-            .when(!yt_tab_active, |tab| {
-                tab.bg(theme.secondary.opacity(0.35))
-                    .hover(|s| s.bg(theme.secondary.opacity(0.75)))
-            })
-            .on_click(cx.listener(|shell, _, _, cx| {
-                shell.close_browser(cx);
-            }))
-            .child(youtube_play_badge(18., 12.))
+            .child(sub_bar)
             .child(
                 div()
-                    .text_xs()
-                    .map(|d| if yt_tab_active { d.font_semibold().text_color(theme.foreground) } else { d.font_medium().text_color(theme.muted_foreground) })
-                    .child("YouTube"),
-            );
-
-        let mut tabs_row = h_flex()
-            .id("browser-tabs-scroll")
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .gap(px(4.))
-            .items_end()
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis()
-            .child(yt_app_tab);
-
-        for tab in &self.browser_tabs {
-            let tab_id = tab.id;
-            let is_active = self.browser_open && self.active_browser_tab == Some(tab_id);
-            let title = tab_display_title(tab);
-            let favicon = if tab.loading {
-                Spinner::new().small().into_any_element()
-            } else {
-                site_icon_for_url(&tab.url, &theme)
-            };
-
-            let tab_el = h_flex()
-                .id(("browser-tab", tab_id as usize))
-                .h(px(32.))
-                .min_w(px(116.))
-                .max_w(px(210.))
-                .pl(px(10.))
-                .pr(px(6.))
-                .gap(px(6.))
-                .rounded_t(px(10.))
-                .flex_shrink_0()
-                .items_center()
-                .cursor_pointer()
-                .when(is_active, |el| {
-                    el.bg(theme.background)
-                        .border_t_1()
-                        .border_l_1()
-                        .border_r_1()
-                        .border_color(theme.border.opacity(0.75))
-                })
-                .when(!is_active, |el| {
-                    el.bg(theme.secondary.opacity(0.35))
-                        .hover(|s| s.bg(theme.secondary.opacity(0.75)))
-                })
-                .on_click(cx.listener(move |shell, _, window, cx| {
-                    shell.switch_browser_tab(tab_id, window, cx);
-                }))
-                .on_mouse_down(
-                    MouseButton::Middle,
-                    cx.listener(move |shell, _, window, cx| {
-                        cx.stop_propagation();
-                        shell.close_browser_tab(tab_id, window, cx);
-                    }),
-                )
-                .child(favicon)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .text_xs()
-                        .map(|d| {
-                            if is_active {
-                                d.font_semibold().text_color(theme.foreground)
-                            } else {
-                                d.font_medium().text_color(theme.muted_foreground)
-                            }
-                        })
-                        .child(title),
-                )
-                .child(
-                    Button::new(("browser-tab-close", tab_id as usize))
-                        .ghost()
-                        .size(px(18.))
-                        .p_0()
-                        .rounded(ButtonRounded::Size(px(999.)))
-                        .tooltip(if vi { "Đóng tab (Ctrl+W)" } else { "Close tab (Ctrl+W)" })
-                        .on_click(cx.listener(move |shell, _, window, cx| {
-                            cx.stop_propagation();
-                            shell.close_browser_tab(tab_id, window, cx);
-                        }))
-                        .child(Icon::new(MaterialIcon::Close).size(px(12.)).text_color(theme.muted_foreground)),
-                );
-            tabs_row = tabs_row.child(tab_el);
-        }
-
-        let new_tab_btn = sized_action_icon(
-            "browser-new-tab",
-            MaterialIcon::Add,
-            if vi { "Tab mới (Ctrl+T)" } else { "New tab (Ctrl+T)" },
-            18.,
-            28.,
-        )
-        .on_click(cx.listener(|shell, _, window, cx| {
-            shell.open_new_browser_tab(window, cx);
-        }));
-
-        tabs_row = tabs_row.child(div().pb(px(2.)).child(new_tab_btn));
-
-        h_flex()
-            .id("browser-tab-strip")
-            .w_full()
-            .h(px(38.))
-            .px_2()
-            .pt(px(4.))
-            .gap(px(6.))
-            .items_center()
-            .bg(chrome_tone(cx))
-            .border_b_1()
-            .border_color(theme.border.opacity(0.6))
-            .child(sidebar_btn)
-            .child(chrome_badge_btn)
-            .child(tabs_row)
-            .when(self.browser_open, |strip| {
-                strip.child(
-                    sized_action_icon(
-                        "wv-fullscreen",
-                        MaterialIcon::Fullscreen,
-                        if vi { "Toàn màn hình trình duyệt (F11 / Esc)" } else { "Browser fullscreen" },
-                        17.,
-                        28.,
-                    )
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.browser_fullscreen = true;
-                        cx.notify();
-                    })),
-                )
-            })
-            .when(!self.browser_tabs.is_empty(), |strip| {
-                strip.child(
-                    sized_action_icon(
-                        "wv-close-all",
-                        MaterialIcon::Close,
-                        if vi { "Đóng tất cả tab web" } else { "Close all web tabs" },
-                        16.,
-                        28.,
-                    )
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.close_all_browser_tabs(cx);
-                    })),
-                )
-            })
+                    .flex_1()
+                    .min_h_0()
+                    .relative()
+                    .bg(theme.background)
+                    .child(tracker)
+                    .child(viewport_content),
+            )
             .into_any_element()
     }
 
-    /// Chrome-style unified navigation, omnibox, and browser action toolbar.
+    /// Chrome-style Google / URL / YMusic browser omnibox bar at the top of the shell.
     fn render_browser_bar(&self, wide: bool, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let vi = ym_i18n::current_locale().starts_with("vi");
         let focused = self.omnibox.focus_handle(cx).is_focused(window);
         let typed = self.omnibox.read(cx).value().trim().to_owned();
-        let can_back = if self.browser_open {
-            self.browser.can_go_back()
-        } else {
-            self.stacks.get(&self.section).is_some_and(|stack| !stack.pushed.is_empty())
-                || self.section != Section::Discover
-        };
-        let can_forward = self.browser_open && self.browser.can_go_forward();
+        let can_back = self.browser_open
+            || self.stacks.get(&self.section).is_some_and(|stack| !stack.pushed.is_empty())
+            || self.section != Section::Discover;
         let can_refresh = self.browser_open || self.visible_feed(cx).is_some();
 
-        let nav_back = sized_action_icon("browser-back", auto_mirrored(MaterialIcon::ArrowBack), t(Str::CdBack), 18., 30.)
+        let nav_back = sized_action_icon("browser-back", auto_mirrored(MaterialIcon::ArrowBack), t(Str::CdBack), 18., 32.)
             .disabled(!can_back)
             .on_click(cx.listener(|shell, _, _, cx| shell.back(cx)));
-        let forward_icon = Icon::new(MaterialIcon::ArrowBack)
-            .transform(Transformation::scale(size(if ym_i18n::is_rtl() { 1. } else { -1. }, 1.)));
-        let nav_forward = sized_action_icon(
-            "browser-forward",
-            forward_icon,
-            if vi { "Trang sau" } else { "Forward" },
-            18.,
-            30.,
-        )
-        .disabled(!can_forward)
-        .on_click(cx.listener(|shell, _, _, cx| {
-            if shell.browser_open {
-                shell.browser.go_forward();
-                cx.notify();
-            }
-        }));
-        let nav_refresh = sized_action_icon("browser-refresh", MaterialIcon::RefreshOutlined, t(Str::Reload), 18., 30.)
+        let nav_home = sized_action_icon("browser-home", MaterialIcon::HomeOutlined, t(Str::SectionDiscover), 18., 32.)
+            .on_click(cx.listener(|shell, _, _, cx| shell.go_home(cx)));
+        let nav_refresh = sized_action_icon("browser-refresh", MaterialIcon::RefreshOutlined, t(Str::Reload), 18., 32.)
             .disabled(!can_refresh)
             .on_click(cx.listener(|shell, _, window, cx| {
                 if shell.browser_open {
@@ -3318,8 +2715,6 @@ impl Shell {
                     feed.update(cx, |feed, cx| feed.refresh(window, cx));
                 }
             }));
-        let nav_home = sized_action_icon("browser-home", MaterialIcon::HomeOutlined, t(Str::SectionDiscover), 18., 30.)
-            .on_click(cx.listener(|shell, _, _, cx| shell.go_home(cx)));
 
         let engine = self.omnibox_engine;
         let engine_tip: SharedString = if vi {
@@ -3330,7 +2725,7 @@ impl Shell {
         .into();
         let engine_btn = Button::new("omnibox-engine")
             .ghost()
-            .h(px(24.))
+            .h(px(26.))
             .px(px(6.))
             .rounded(ButtonRounded::Size(px(999.)))
             .tab_stop(true)
@@ -3342,14 +2737,13 @@ impl Shell {
             }))
             .child(
                 h_flex()
-                    .gap(px(4.))
+                    .gap(px(5.))
                     .items_center()
                     .child(omnibox_engine_badge(engine, &theme))
-                    .when(wide && !self.browser_open, |row| {
+                    .when(wide, |row| {
                         row.child(match engine {
                             OmniboxEngine::Google => google_wordmark().into_any_element(),
                             OmniboxEngine::Bing => bing_wordmark().into_any_element(),
-                            OmniboxEngine::Gemini => gemini_wordmark().into_any_element(),
                             OmniboxEngine::YouTube | OmniboxEngine::Music => div()
                                 .text_xs()
                                 .font_medium()
@@ -3361,7 +2755,7 @@ impl Shell {
                     .child(Icon::new(MaterialIcon::KeyboardArrowDown).size(px(14.)).text_color(theme.muted_foreground)),
             );
 
-        let alt_engine = if matches!(engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini) {
+        let alt_engine = if matches!(engine, OmniboxEngine::Google | OmniboxEngine::Bing) {
             OmniboxEngine::YouTube
         } else {
             OmniboxEngine::Google
@@ -3369,14 +2763,14 @@ impl Shell {
         let alt_label: SharedString = if alt_engine == OmniboxEngine::Google {
             if vi { "Tìm trên Google (trình duyệt)" } else { "Search on Google (browser)" }
         } else if vi {
-            "Tìm trên YouTube"
+            "Tìm trên YouTube (trong YMusic)"
         } else {
-            "Search on YouTube"
+            "Search on YouTube (in YMusic)"
         }
         .into();
         let alt_btn = Button::new("omnibox-alt")
             .ghost()
-            .size(px(24.))
+            .size(px(26.))
             .p_0()
             .rounded(ButtonRounded::Size(px(999.)))
             .tooltip(alt_label.clone())
@@ -3386,7 +2780,7 @@ impl Shell {
                 shell.omnibox_submit(value, alt_engine, window, cx);
             }))
             .child(if alt_engine == OmniboxEngine::Google {
-                google_g_badge(17., &theme).into_any_element()
+                google_g_badge(18., &theme).into_any_element()
             } else {
                 Icon::new(MaterialIcon::PlayCircleOutline).size(px(16.)).text_color(theme.primary).into_any_element()
             });
@@ -3396,12 +2790,52 @@ impl Shell {
         } else {
             MaterialIcon::Search
         };
-        let submit_btn = sized_action_icon("omnibox-submit", submit_icon, t(Str::CdSearch), 16., 24.)
+        let submit_btn = sized_action_icon("omnibox-submit", submit_icon, t(Str::CdSearch), 16., 26.)
             .on_click(cx.listener(|shell, _, window, cx| {
                 let value = shell.omnibox.read(cx).value().to_string();
                 let active = shell.omnibox_engine;
                 shell.omnibox_submit(value, active, window, cx);
             }));
+
+        let google_home_tip: SharedString =
+            if vi { "Mở Google.com trong ứng dụng" } else { "Open Google.com in app" }.into();
+        let google_home = Button::new("browser-google-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(8.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(google_home_tip.clone())
+            .accessibility_label(google_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(GOOGLE_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(google_g_badge(16., &theme))
+                    .when(wide, |row| row.child(google_wordmark())),
+            );
+
+        let bing_home_tip: SharedString =
+            if vi { "Mở Bing.com trong ứng dụng" } else { "Open Bing.com in app" }.into();
+        let bing_home = Button::new("browser-bing-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(8.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(bing_home_tip.clone())
+            .accessibility_label(bing_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(BING_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .child(bing_b_badge(16., &theme))
+                    .when(wide, |row| row.child(bing_wordmark())),
+            );
 
         let pill_bg = if focused { theme.background } else { theme.secondary.opacity(0.65) };
         let stored_bounds = self.omnibox_bounds.clone();
@@ -3417,8 +2851,8 @@ impl Shell {
             .relative()
             .flex_1()
             .min_w(px(180.))
-            .max_w(px(920.))
-            .h(px(34.))
+            .max_w(px(740.))
+            .h(px(36.))
             .px(px(6.))
             .gap(px(4.))
             .items_center()
@@ -3467,7 +2901,7 @@ impl Shell {
                                 .appearance(false)
                                 .cleanable(true)
                                 .small()
-                                .text_size(px(13.))
+                                .text_size(px(13.5))
                                 .aria_label(engine.placeholder()),
                             cx,
                         ),
@@ -3479,567 +2913,35 @@ impl Shell {
         let dropdown = (self.omnibox_open && self.omnibox_bounds.get().size.width > px(0.))
             .then(|| self.render_omnibox_dropdown(&typed, cx));
 
-        let current_url = self.browser.url().to_owned();
-        let unwrapped_url = unwrap_google_redirect(&current_url);
-        let is_gemini_page = unwrapped_url.to_ascii_lowercase().contains("gemini.google.com");
-        let detected = self.browser.detected_media().cloned();
-        let yt_action_url = if is_youtube_url(&unwrapped_url) {
-            Some(unwrapped_url)
-        } else {
-            detected.as_ref().filter(|media| media.is_youtube()).map(|media| media.url.clone())
-        };
-        let is_yt = yt_action_url.is_some();
-        let can_download = is_yt || detected.is_some();
-        let yt_url = yt_action_url.unwrap_or_default();
-
-        let right_tools = self.browser_open.then(|| {
-            let stream_count = self
-                .browser
-                .detected_streams()
-                .iter()
-                .filter(|media| !media.is_youtube())
-                .count();
-            let dl_label = if !is_yt && stream_count > 0 {
-                if vi { format!("Tải ({stream_count})") } else { format!("DL ({stream_count})") }
-            } else if vi {
-                "Tải video".to_owned()
-            } else {
-                "Download".to_owned()
-            };
-            let dl_tip: SharedString = if can_download {
-                if vi {
-                    "Chọn chất lượng và tải video/nhạc (M3U8 / HLS / MP4)"
-                } else {
-                    "Choose quality and download video or audio"
-                }
-            } else if vi {
-                "Bắt luồng hoặc dán link M3U8 / HLS / MP4 để tải"
-            } else {
-                "Detect streams or paste M3U8 / HLS / MP4 URL"
-            }
-            .into();
-            let dl_btn = {
-                let btn = Button::new("wv-download")
-                    .small()
-                    .rounded(ButtonRounded::Size(px(999.)))
-                    .tooltip(dl_tip.clone())
-                    .accessibility_label(dl_tip)
-                    .icon(Icon::new(MaterialIcon::Download))
-                    .label(dl_label)
-                    .on_click(cx.listener(|shell, _, window, cx| {
-                        shell.download_from_browser(window, cx);
-                    }));
-                if can_download { btn.primary() } else { btn.outline() }
-            };
-
-            let fetchv_recording = self.browser.is_recording();
-            let fetchv_blob_ready = self.browser.can_record_blob();
-            let fetchv_active = fetchv_recording || stream_count > 0 || fetchv_blob_ready;
-            let fetchv_btn = if fetchv_recording {
-                let secs = self.browser.recording_secs();
-                let mb = self.browser.recording_bytes() as f64 / (1024.0 * 1024.0);
-                let rec_label: SharedString = format!("REC · {:02}:{:02}", secs / 60, secs % 60).into();
-                let rec_tip: SharedString = if vi {
-                    format!("FetchV đang ghi video ({mb:.1} MB) — nhấn để dừng và lưu")
-                } else {
-                    format!("FetchV recording ({mb:.1} MB) — click to stop and save")
-                }
-                .into();
-                Button::new("wv-fetchv")
-                    .danger()
-                    .small()
-                    .rounded(ButtonRounded::Size(px(999.)))
-                    .tooltip(rec_tip.clone())
-                    .accessibility_label(rec_tip)
-                    .icon(Icon::empty().path(crate::assets::FETCHV_ICON))
-                    .label(rec_label)
-                    .on_click(cx.listener(|shell, _, window, cx| {
-                        shell.toggle_fetchv_recording(window, cx);
-                    }))
-                    .into_any_element()
-            } else {
-                let fv_label: SharedString = if stream_count > 0 {
-                    format!("FetchV · {stream_count}")
-                } else {
-                    "FetchV".to_owned()
-                }
-                .into();
-                let fv_tip: SharedString = if stream_count > 0 {
-                    if vi {
-                        format!("FetchV phát hiện {stream_count} luồng HLS/DASH/MP4 — nhấn để tải hoặc ghi hình")
-                    } else {
-                        format!("FetchV captured {stream_count} streams — click to download or record")
-                    }
-                } else if fetchv_blob_ready {
-                    if vi {
-                        "FetchV: Trang đang phát video Blob/MSE — nhấn để ghi hình hoặc tải".to_owned()
-                    } else {
-                        "FetchV: Blob/MSE video detected — click to record or download".to_owned()
-                    }
-                } else if vi {
-                    "FetchV: Bắt luồng M3U8 / HLS / MP4 & ghi video Blob".to_owned()
-                } else {
-                    "FetchV: Sniff M3U8 / HLS / MP4 streams & record Blob video".to_owned()
-                }
-                .into();
-                let fv_icon = Icon::empty().path(crate::assets::FETCHV_ICON).size(px(14.));
-                let fv_icon = if fetchv_active {
-                    fv_icon.text_color(rgb(0x3B82F6))
-                } else {
-                    fv_icon.text_color(theme.muted_foreground)
-                };
-                Button::new("wv-fetchv")
-                    .outline()
-                    .small()
-                    .rounded(ButtonRounded::Size(px(999.)))
-                    .tooltip(fv_tip.clone())
-                    .accessibility_label(fv_tip)
-                    .on_click(cx.listener(|shell, _, window, cx| {
-                        shell.open_new_download_dialog_from_browser(window, cx);
-                    }))
-                    .child(
-                        h_flex()
-                            .gap(px(4.))
-                            .items_center()
-                            .child(fv_icon)
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .font_medium()
-                                    .text_color(if fetchv_active {
-                                        theme.foreground
-                                    } else {
-                                        theme.muted_foreground
-                                    })
-                                    .child(fv_label),
-                            ),
-                    )
-                    .into_any_element()
-            };
-
-            let adguard_active = self.browser.adblock_enabled();
-            let blocked_total = self.browser.blocked_count();
-            let adblock_label: SharedString = if !adguard_active {
-                if vi { "AdGuard (Tắt)".to_owned() } else { "AdGuard (Off)".to_owned() }
-            } else if blocked_total > 0 {
-                format!("AdGuard · {blocked_total}")
-            } else {
-                "AdGuard".to_owned()
-            }
-            .into();
-            let adblock_tip: SharedString = if !adguard_active {
-                if vi {
-                    "AdGuard đang tạm tắt — nhấn để bật lại chặn quảng cáo".to_owned()
-                } else {
-                    "AdGuard paused — click to enable ad blocking".to_owned()
-                }
-            } else if vi {
-                format!("AdGuard đang bật & chặn quảng cáo (đã chặn {blocked_total} mục) — nhấn để tắt")
-            } else {
-                format!("AdGuard protection active ({blocked_total} blocked) — click to pause")
-            }
-            .into();
-            let adguard_icon = Icon::empty().path(crate::assets::ADGUARD_ICON).size(px(14.));
-            let adguard_icon = if adguard_active {
-                adguard_icon.text_color(rgb(0x68BC71))
-            } else {
-                adguard_icon.text_color(theme.muted_foreground)
-            };
-            let adblock_btn = Button::new("wv-adblock")
-                .outline()
-                .small()
-                .rounded(ButtonRounded::Size(px(999.)))
-                .tooltip(adblock_tip.clone())
-                .accessibility_label(adblock_tip)
-                .on_click(cx.listener(move |shell, _, window, cx| {
-                    let next = !shell.browser.adblock_enabled();
-                    shell.browser.set_adblock_enabled(next);
-                    persist_setting(cx, ADBLOCK_ENABLED_KEY, next.to_string());
-                    let msg = if next {
-                        if vi {
-                            "AdGuard: Đã bật chặn quảng cáo"
-                        } else {
-                            "AdGuard: Ad blocking enabled"
-                        }
-                    } else if vi {
-                        "AdGuard: Đã tạm tắt chặn quảng cáo"
-                    } else {
-                        "AdGuard: Ad blocking paused"
-                    };
-                    window.push_notification(msg, cx);
-                    cx.notify();
-                }))
-                .child(
-                    h_flex()
-                        .gap(px(4.))
-                        .items_center()
-                        .child(adguard_icon)
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(if adguard_active {
-                                    theme.foreground
-                                } else {
-                                    theme.muted_foreground
-                                })
-                                .child(adblock_label),
-                        ),
-                );
-
-            let dns_active = cx.global::<AppGraph>().http.cloudflare_dns_enabled();
-            let dns_label: SharedString = if dns_active {
-                "1.1.1.1".to_owned()
-            } else if vi {
-                "1.1.1.1 (Tắt)".to_owned()
-            } else {
-                "1.1.1.1 (Off)".to_owned()
-            }
-            .into();
-            let dns_tip: SharedString = if dns_active {
-                if vi {
-                    "DNS 1.1.1.1 (Cloudflare DoH) đang bật — nhấn để tắt"
-                } else {
-                    "Cloudflare 1.1.1.1 DoH active — click to disable"
-                }
-            } else if vi {
-                "DNS 1.1.1.1 đang tắt — nhấn để bật"
-            } else {
-                "Cloudflare 1.1.1.1 DoH disabled — click to enable"
-            }
-            .into();
-            let dns_icon = Icon::empty().path(crate::assets::DNS_ICON).size(px(14.));
-            let dns_icon = if dns_active {
-                dns_icon.text_color(rgb(0xF38020))
-            } else {
-                dns_icon.text_color(theme.muted_foreground)
-            };
-            let dns_btn = Button::new("wv-cloudflare-dns")
-                .outline()
-                .small()
-                .rounded(ButtonRounded::Size(px(999.)))
-                .tooltip(dns_tip.clone())
-                .accessibility_label(dns_tip)
-                .on_click(cx.listener(move |_, _, window, cx| {
-                    let next = !cx.global::<AppGraph>().http.cloudflare_dns_enabled();
-                    cx.global::<AppGraph>().http.set_cloudflare_dns_enabled(next);
-                    let webview_dir = cx
-                        .try_global::<crate::desktop::WindowPrefs>()
-                        .and_then(|prefs| prefs.0.parent().map(|dir| dir.join("webview2")))
-                        .unwrap_or_else(|| crate::data_files::release_data_dir().join("webview2"));
-                    crate::browser_view::set_cloudflare_dns_enabled(next, Some(&webview_dir));
-                    persist_setting(cx, ym_common::http::CLOUDFLARE_DNS_KEY, next.to_string());
-                    let msg = if next {
-                        if vi {
-                            "DNS 1.1.1.1: Đã bật Cloudflare DoH (mở lại app để trình duyệt áp dụng)"
-                        } else {
-                            "DNS 1.1.1.1: Cloudflare DoH enabled (restart app for WebView)"
-                        }
-                    } else if vi {
-                        "DNS 1.1.1.1: Đã tắt (dùng DNS mặc định)"
-                    } else {
-                        "DNS 1.1.1.1: Disabled (using system DNS)"
-                    };
-                    window.push_notification(msg, cx);
-                    cx.notify();
-                }))
-                .child(
-                    h_flex()
-                        .gap(px(4.))
-                        .items_center()
-                        .child(dns_icon)
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_medium()
-                                .text_color(if dns_active {
-                                    theme.foreground
-                                } else {
-                                    theme.muted_foreground
-                                })
-                                .child(dns_label),
-                        ),
-                );
-
-            let ext_url = current_url.clone();
-            let open_ext_btn = sized_action_icon(
-                "wv-open-external",
-                MaterialIcon::OpenInNewOutlined,
-                if vi { "Mở bằng trình duyệt ngoài" } else { "Open in external browser" },
-                16.,
-                28.,
-            )
-            .on_click(move |_, _, cx| cx.open_url(&ext_url));
-
-            h_flex()
-                .gap(px(4.))
-                .items_center()
-                .flex_shrink_0()
-                .child(dl_btn)
-                .child(fetchv_btn)
-                .when(is_yt, |bar| {
-                    bar.child(
-                        Button::new("wv-open-ymusic")
-                            .outline()
-                            .small()
-                            .rounded(ButtonRounded::Size(px(999.)))
-                            .icon(Icon::new(MaterialIcon::PlayCircleOutline))
-                            .label(if vi { "Mở YT App" } else { "YT App" })
-                            .on_click(cx.listener(move |shell, _, window, cx| {
-                                shell.open_link(yt_url.clone(), window, cx);
-                            })),
-                    )
-                })
-                .when(!is_gemini_page, |bar| {
-                    let gemini_tip: SharedString = if vi {
-                        "Hỏi hoặc tóm tắt trang/video này bằng Gemini AI"
-                    } else {
-                        "Ask or summarize this page/video with Gemini AI"
-                    }
-                    .into();
-                    bar.child(
-                        Button::new("wv-ask-gemini")
-                            .outline()
-                            .small()
-                            .rounded(ButtonRounded::Size(px(999.)))
-                            .tooltip(gemini_tip.clone())
-                            .accessibility_label(gemini_tip)
-                            .icon(Icon::empty().path(crate::assets::GEMINI_ICON))
-                            .label(if vi { "Gemini" } else { "Gemini" })
-                            .on_click(cx.listener(|shell, _, window, cx| {
-                                shell.ask_gemini_about_current_page(window, cx);
-                            })),
-                    )
-                })
-                .child(
-                    Button::new("wv-import-cookie")
-                        .outline()
-                        .small()
-                        .rounded(ButtonRounded::Size(px(999.)))
-                        .tooltip(if vi {
-                            "Import cookie vào trình duyệt (JSON, Netscape cookies.txt, Header, cURL)"
-                        } else {
-                            "Import cookies into browser (JSON, Netscape, Header, cURL)"
-                        })
-                        .icon(Icon::empty().path(crate::assets::COOKIE_ICON))
-                        .label("Cookie")
-                        .on_click(cx.listener(|shell, _, window, cx| {
-                            shell.open_cookie_import_dialog(window, cx);
-                        })),
-                )
-                .child(
-                    sized_action_icon(
-                        "wv-clear-site-cookies",
-                        MaterialIcon::DeleteOutlined,
-                        if vi {
-                            "Xóa cookie & tải lại trang này (sửa lỗi CSRF / đăng nhập)"
-                        } else {
-                            "Clear site cookies & reload (fixes CSRF / login errors)"
-                        },
-                        16.,
-                        28.,
-                    )
-                    .on_click(cx.listener(|shell, _, _, cx| {
-                        shell.browser.clear_site_cookies();
-                        cx.notify();
-                    })),
-                )
-                .child(adblock_btn)
-                .child(dns_btn)
-                .child(open_ext_btn)
-        });
-
         h_flex()
             .id("browser-bar")
             .w_full()
             .px_3()
-            .py(px(5.))
+            .py(px(6.))
             .gap_2()
             .items_center()
-            .bg(theme.background)
+            .bg(chrome_tone(cx))
             .border_b_1()
-            .border_color(theme.border.opacity(0.45))
+            .border_color(theme.border.opacity(0.6))
             .child(
                 h_flex()
                     .gap(px(2.))
                     .items_center()
                     .flex_shrink_0()
                     .child(self.chrome_focus.button(CHROME_BROWSER_BACK, nav_back, cx))
-                    .child(self.chrome_focus.button(CHROME_BROWSER_FORWARD, nav_forward, cx))
-                    .child(self.chrome_focus.button(CHROME_BROWSER_REFRESH, nav_refresh, cx))
-                    .child(self.chrome_focus.button(CHROME_BROWSER_HOME, nav_home, cx)),
+                    .when(wide, |row| row.child(self.chrome_focus.button(CHROME_BROWSER_HOME, nav_home, cx)))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_REFRESH, nav_refresh, cx)),
             )
             .child(div().flex_1().min_w_0().flex().justify_center().child(pill))
-            .children(right_tools)
-            .children(dropdown)
-            .into_any_element()
-    }
-
-    fn bookmark_chip(
-        &self,
-        focus_idx: usize,
-        id: &'static str,
-        url: &'static str,
-        tip: &'static str,
-        icon: Div,
-        label: &'static str,
-        cx: &mut Context<Self>,
-    ) -> Div {
-        let theme = cx.theme();
-        let tip: SharedString = tip.into();
-        let btn = Button::new(id)
-            .ghost()
-            .h(px(24.))
-            .px(px(7.))
-            .rounded(ButtonRounded::Size(px(999.)))
-            .tooltip(tip.clone())
-            .accessibility_label(tip)
-            .on_click(cx.listener(move |shell, _, window, cx| {
-                shell.open_in_browser(url.to_owned(), window, cx);
-            }))
             .child(
                 h_flex()
-                    .gap(px(5.))
+                    .gap(px(2.))
                     .items_center()
-                    .child(icon)
-                    .child(div().text_xs().font_medium().text_color(theme.foreground).child(label)),
-            );
-        self.chrome_focus.button(focus_idx, btn, cx).on_mouse_down(
-            MouseButton::Middle,
-            cx.listener(move |shell, _, window, cx| {
-                cx.stop_propagation();
-                shell.open_url_in_new_tab(url.to_owned(), window, cx);
-            }),
-        )
-    }
-
-    fn render_bookmarks_bar(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let vi = ym_i18n::current_locale().starts_with("vi");
-
-        let youtube_home = self.bookmark_chip(
-            CHROME_BROWSER_YOUTUBE,
-            "browser-youtube-home",
-            YOUTUBE_HOME_URL,
-            if vi { "Mở YouTube.com (cuộn giữa để mở tab mới)" } else { "Open YouTube.com (middle-click for new tab)" },
-            youtube_play_badge(18., 12.),
-            "YouTube",
-            cx,
-        );
-        let ytmusic_web_home = self.bookmark_chip(
-            CHROME_BROWSER_YTMUSIC_WEB,
-            "browser-ytmusic-web-home",
-            YTMUSIC_WEB_HOME_URL,
-            if vi { "Mở YouTube Music Web" } else { "Open YouTube Music Web" },
-            ytmusic_web_badge(15., &theme),
-            "YT Music",
-            cx,
-        );
-        let pinterest_home = self.bookmark_chip(
-            CHROME_BROWSER_PINTEREST,
-            "browser-pinterest-home",
-            PINTEREST_HOME_URL,
-            if vi { "Mở Pinterest.com" } else { "Open Pinterest.com" },
-            pinterest_badge(15., &theme),
-            "Pinterest",
-            cx,
-        );
-        let google_home = self.bookmark_chip(
-            CHROME_BROWSER_GOOGLE,
-            "browser-google-home",
-            GOOGLE_HOME_URL,
-            if vi { "Mở Google.com" } else { "Open Google.com" },
-            google_g_badge(15., &theme),
-            "Google",
-            cx,
-        );
-        let bing_home = self.bookmark_chip(
-            CHROME_BROWSER_BING,
-            "browser-bing-home",
-            BING_HOME_URL,
-            if vi { "Mở Bing.com" } else { "Open Bing.com" },
-            bing_b_badge(15., &theme),
-            "Bing",
-            cx,
-        );
-        let gemini_home = self.bookmark_chip(
-            CHROME_BROWSER_GEMINI,
-            "browser-gemini-home",
-            GEMINI_HOME_URL,
-            if vi { "Mở Gemini AI" } else { "Open Gemini AI" },
-            gemini_badge(15., &theme),
-            "Gemini",
-            cx,
-        );
-        let aistudio_home = self.bookmark_chip(
-            CHROME_BROWSER_AISTUDIO,
-            "browser-aistudio-home",
-            AI_STUDIO_HOME_URL,
-            if vi { "Mở Google AI Studio" } else { "Open Google AI Studio" },
-            aistudio_badge(15., &theme),
-            "AI Studio",
-            cx,
-        );
-        let github_home = self.bookmark_chip(
-            CHROME_BROWSER_GITHUB,
-            "browser-github-home",
-            GITHUB_HOME_URL,
-            if vi { "Mở GitHub.com" } else { "Open GitHub.com" },
-            github_badge(15., &theme),
-            "GitHub",
-            cx,
-        );
-        let grok_home = self.bookmark_chip(
-            CHROME_BROWSER_GROK,
-            "browser-grok-home",
-            GROK_HOME_URL,
-            if vi { "Mở Grok.com" } else { "Open Grok.com" },
-            grok_badge(15., &theme),
-            "Grok",
-            cx,
-        );
-        let github_copilot_home = self.bookmark_chip(
-            CHROME_BROWSER_GITHUB_COPILOT,
-            "browser-github-copilot-home",
-            GITHUB_COPILOT_HOME_URL,
-            if vi { "Mở GitHub Copilot" } else { "Open GitHub Copilot" },
-            github_copilot_badge(15., &theme),
-            "GH Copilot",
-            cx,
-        );
-        let copilot_home = self.bookmark_chip(
-            CHROME_BROWSER_COPILOT,
-            "browser-copilot-home",
-            COPILOT_HOME_URL,
-            if vi { "Mở Copilot.com" } else { "Open Copilot.com" },
-            copilot_badge(15., &theme),
-            "Copilot",
-            cx,
-        );
-
-        h_flex()
-            .id("browser-bookmarks-bar")
-            .w_full()
-            .h(px(30.))
-            .px_3()
-            .gap(px(2.))
-            .items_center()
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis()
-            .bg(theme.background)
-            .border_b_1()
-            .border_color(theme.border.opacity(0.6))
-            .child(youtube_home)
-            .child(ytmusic_web_home)
-            .child(pinterest_home)
-            .child(google_home)
-            .child(bing_home)
-            .child(gemini_home)
-            .child(aistudio_home)
-            .child(github_home)
-            .child(grok_home)
-            .child(github_copilot_home)
-            .child(copilot_home)
+                    .flex_shrink_0()
+                    .child(self.chrome_focus.button(CHROME_BROWSER_GOOGLE, google_home, cx))
+                    .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx)),
+            )
+            .children(dropdown)
             .into_any_element()
     }
 
@@ -4061,7 +2963,7 @@ impl Shell {
                     row_idx,
                     open_label,
                     if vi { "Trong ứng dụng" } else { "In-app" },
-                    matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini),
+                    matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing),
                     Icon::new(MaterialIcon::PublicOutlined).size(px(18.)).text_color(rgb(0x4285F4)).into_any_element(),
                     cx.listener(move |shell, _, window, cx| {
                         shell.open_in_browser(open_url.clone(), window, cx);
@@ -4072,13 +2974,13 @@ impl Shell {
 
                 if is_youtube_url(&url) {
                     let yt_label: SharedString =
-                        if vi { format!("Mở trong YouTube: {url}") } else { format!("Open in YouTube: {url}") }.into();
+                        if vi { format!("Mở trong YMusic: {url}") } else { format!("Open in YMusic: {url}") }.into();
                     let yt_url = url.clone();
                     list = list.child(omnibox_action_row(
                         row_idx,
                         yt_label,
-                        "YouTube",
-                        !matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing | OmniboxEngine::Gemini),
+                        "YMusic",
+                        !matches!(self.omnibox_engine, OmniboxEngine::Google | OmniboxEngine::Bing),
                         Icon::new(MaterialIcon::PlayCircleOutline).size(px(18.)).text_color(theme.primary).into_any_element(),
                         cx.listener(move |shell, _, window, cx| {
                             shell.omnibox_open = false;
@@ -4147,47 +3049,13 @@ impl Shell {
             ));
             row_idx += 1;
 
-            let q_gemini = typed.to_owned();
-            let gemini_text: SharedString =
-                if vi { format!("{q_gemini}  —  Hỏi Gemini AI") } else { format!("{q_gemini}  —  Ask Gemini AI") }.into();
-            list = list.child(omnibox_action_row(
-                row_idx,
-                gemini_text,
-                "Gemini",
-                self.omnibox_engine == OmniboxEngine::Gemini && parse_web_url(typed).is_none(),
-                gemini_badge(18., &theme).into_any_element(),
-                cx.listener(move |shell, _, window, cx| {
-                    shell.omnibox_submit(q_gemini.clone(), OmniboxEngine::Gemini, window, cx);
-                }),
-                &theme,
-            ));
-            row_idx += 1;
-
-            let q_github = typed.to_owned();
-            let github_text: SharedString =
-                if vi { format!("{q_github}  —  Tìm trên GitHub") } else { format!("{q_github}  —  Search GitHub") }.into();
-            list = list.child(omnibox_action_row(
-                row_idx,
-                github_text,
-                "GitHub",
-                false,
-                github_badge(18., &theme).into_any_element(),
-                cx.listener(move |shell, _, window, cx| {
-                    let encoded: String = url::form_urlencoded::byte_serialize(q_github.as_bytes()).collect();
-                    shell.omnibox_open = false;
-                    shell.open_in_browser(format!("https://github.com/search?q={encoded}"), window, cx);
-                }),
-                &theme,
-            ));
-            row_idx += 1;
-
             let q_yt = typed.to_owned();
             let yt_text: SharedString =
                 if vi { format!("{q_yt}  —  Tìm trên YouTube") } else { format!("{q_yt}  —  Search YouTube") }.into();
             list = list.child(omnibox_action_row(
                 row_idx,
                 yt_text,
-                "YouTube",
+                "YMusic",
                 self.omnibox_engine == OmniboxEngine::YouTube,
                 Icon::new(MaterialIcon::PlayArrow).size(px(18.)).text_color(theme.primary).into_any_element(),
                 cx.listener(move |shell, _, window, cx| {
@@ -4333,9 +3201,6 @@ impl Shell {
                 OmniboxEngine::Bing => {
                     if vi { "Nhập từ khóa để tìm trên Bing hoặc dán đường dẫn" } else { "Type to search Bing or paste a URL" }
                 }
-                OmniboxEngine::Gemini => {
-                    if vi { "Nhập câu hỏi cho Gemini AI hoặc dán đường dẫn" } else { "Type a question for Gemini AI or paste a URL" }
-                }
                 _ => {
                     if vi { "Nhập từ khóa để tìm trên Google hoặc dán đường dẫn" } else { "Type to search Google or paste a URL" }
                 }
@@ -4462,17 +3327,16 @@ impl Shell {
                 ))
             })
             .when(rail_mode, |bar| bar.child(div().w(px(8.))))
-            .when(discover, |bar| bar.child(youtube_play_badge(26., 18.)))
             .child(
                 crate::a11y::heading("page-title", 1, title)
                     .text_lg()
-                    .font_bold()
+                    .font_semibold()
                     .truncate()
                     .when(discover && wide, |slot| slot.min_w(px(reserve)))
                     .when(!(discover && wide), |slot| slot.flex_1().min_w_0()),
             )
             .when(discover && wide, |bar| {
-                let slot = div().pl_3().flex_1().min_w_0().flex().items_center();
+                let slot = div().pl_4().flex_1().flex().items_center();
                 bar.child(slot.child(self.discover_tabs(true, cx)))
             })
             .when(searchable, |bar| {
@@ -4488,67 +3352,49 @@ impl Shell {
             .into_any_element()
     }
 
-    /// Discover's icon + label tabs: sleek pill highlights inline in the bar or a full-width row under it.
+    /// Discover's icon tabs: pill highlights inline in the bar or a full-width row under it.
     fn discover_tabs(&self, inline: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let mut row = h_flex()
-            .id("discover-tabs")
-            .role(Role::TabList)
-            .aria_label(t(Str::SectionDiscover))
-            .gap(px(6.))
-            .overflow_x_scroll()
-            .restrict_scroll_to_axis();
+        let container = *cx.global::<crate::settings_view::AccentTones>();
+        let mut row = h_flex().id("discover-tabs").role(Role::TabList).aria_label(t(Str::SectionDiscover)).gap_1();
         row = if inline {
             row.items_center()
         } else {
-            row.w_full().px_3().py(px(6.)).bg(chrome_tone(cx)).border_b_1().border_color(theme.border)
+            row.w_full().px_2().py(px(6.)).bg(chrome_tone(cx)).border_b_1().border_color(theme.border)
         };
         let tabs = DiscoverTab::listed(self.guest);
         for (index, tab) in tabs.iter().copied().enumerate() {
             let selected = tab == self.discover_tab;
-            let tint = if selected { theme.primary } else { theme.muted_foreground };
-            let cell = h_flex()
+            let cell = div()
                 .id(("discover-tab", index))
                 .role(Role::Tab)
                 .aria_label(tab.label())
                 .aria_selected(selected)
-                .h(px(34.))
-                .px_3()
-                .gap(px(6.))
+                .h(px(36.))
                 .rounded_full()
-                .flex_shrink_0()
+                .flex()
                 .items_center()
                 .justify_center()
+                .relative()
                 .cursor_pointer()
                 .border_1()
-                .border_color(if selected {
-                    theme.primary.opacity(0.45)
-                } else {
-                    theme.border.opacity(0.45)
-                })
-                .bg(if selected {
-                    theme.primary.opacity(0.16)
-                } else {
-                    theme.secondary.opacity(0.45)
-                })
+                .border_color(if selected { theme.primary.opacity(0.35) } else { transparent_black() })
+                .when(selected, |cell| cell.bg(container.ground))
                 .hover(|style| {
                     style.bg(if selected {
-                        theme.primary.opacity(0.22)
+                        container.ground
                     } else {
-                        theme.secondary
+                        theme.primary.opacity(HOVER_ALPHA)
                     })
                 })
-                .child(tab.icon().size(px(18.)).text_color(tint))
-                .child(
-                    div()
-                        .text_xs()
-                        .map(|label| if selected { label.font_semibold() } else { label.font_medium() })
-                        .text_color(if selected { theme.foreground } else { theme.muted_foreground })
-                        .child(tab.label()),
-                )
+                .child(tab.icon().size(px(21.)).text_color(if selected {
+                    container.ink
+                } else {
+                    theme.muted_foreground
+                }))
                 .on_click(cx.listener(move |shell, _, _, cx| shell.set_discover_tab(tab, cx)));
             let cell = self.tab_focus.item(index, cell, cx);
-            row = row.child(cell);
+            row = row.child(if inline { cell.w(px(64.)) } else { cell.flex_1() });
         }
         self.tab_focus.container(row, 0..tabs.len(), cx).into_any_element()
     }
@@ -4601,7 +3447,7 @@ impl Shell {
             .child(
                 div().size(px(logo)).flex_shrink_0().children(
                     crate::assets::logo((logo * self.scale_factor).round() as u32, cx)
-                        .map(|logo| logo.size_full()),
+                        .map(|logo| logo.size_full().rounded_full()),
                 ),
             )
             .child(
@@ -4631,28 +3477,10 @@ impl Shell {
             .when(selected, |entry| entry.bg(container.ground))
             .hover(move |style| style.bg(if selected { container.ground.blend(hover) } else { hover }))
             .on_click(cx.listener(move |shell, _, window, cx| {
-                if section == Section::YouTube {
-                    shell.open_in_browser(YOUTUBE_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::Bing {
+                if section == Section::Bing {
                     shell.open_in_browser(BING_HOME_URL.to_owned(), window, cx);
                 } else if section == Section::Gmail {
                     shell.open_in_browser(GMAIL_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::Gemini {
-                    shell.open_in_browser(GEMINI_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::AiStudio {
-                    shell.open_in_browser(AI_STUDIO_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::GitHub {
-                    shell.open_in_browser(GITHUB_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::Grok {
-                    shell.open_in_browser(GROK_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::GitHubCopilot {
-                    shell.open_in_browser(GITHUB_COPILOT_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::Copilot {
-                    shell.open_in_browser(COPILOT_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::Pinterest {
-                    shell.open_in_browser(PINTEREST_HOME_URL.to_owned(), window, cx);
-                } else if section == Section::YtMusicWeb {
-                    shell.open_in_browser(YTMUSIC_WEB_HOME_URL.to_owned(), window, cx);
                 } else {
                     shell.select_section(section, cx);
                 }
@@ -4932,9 +3760,7 @@ impl Shell {
     /// Peels back full screen, Now Playing, the drawer, the omnibox dropdown, then the downloads
     /// or Library songs selection; with none open, a second Esc within the double-click window goes back.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.browser_fullscreen {
-            self.browser_fullscreen = false;
-        } else if window.is_fullscreen() {
+        if window.is_fullscreen() {
             window.toggle_fullscreen();
         } else if self.now_playing_open {
             self.now_playing_open = false;
@@ -4980,47 +3806,12 @@ impl Shell {
                     && !keystroke.modifiers.alt
                     && !keystroke.modifiers.shift
                     && !event.is_held
+                    && matches!(keystroke.key.as_str(), "l" | "k")
                     && !shell.now_playing_open
                     && !sign_in
                 {
-                    match keystroke.key.as_str() {
-                        "l" | "k" => {
-                            shell.focus_omnibox(window, cx);
-                            cx.stop_propagation();
-                        }
-                        "t" => {
-                            shell.open_new_browser_tab(window, cx);
-                            cx.stop_propagation();
-                        }
-                        "w" if shell.browser_open => {
-                            if let Some(tab_id) = shell.active_browser_tab {
-                                shell.close_browser_tab(tab_id, window, cx);
-                                cx.stop_propagation();
-                            }
-                        }
-                        _ => {}
-                    }
-                } else if !primary_mod
-                    && keystroke.modifiers.alt
-                    && !keystroke.modifiers.shift
-                    && !event.is_held
-                    && shell.browser_open
-                    && !shell.now_playing_open
-                    && !sign_in
-                {
-                    match keystroke.key.as_str() {
-                        "left" if shell.browser.can_go_back() => {
-                            shell.browser.go_back();
-                            cx.notify();
-                            cx.stop_propagation();
-                        }
-                        "right" if shell.browser.can_go_forward() => {
-                            shell.browser.go_forward();
-                            cx.notify();
-                            cx.stop_propagation();
-                        }
-                        _ => {}
-                    }
+                    shell.focus_omnibox(window, cx);
+                    cx.stop_propagation();
                 }
             }))
             .on_action(cx.listener(|shell, _: &TogglePlay, window, cx| shell.toggle_play_from_key(window, cx)))
@@ -5183,7 +3974,6 @@ impl Render for Shell {
             _ => None,
         };
         let covered = now_playing || signing_in.is_some();
-        let browser_full = self.browser_open && self.browser_fullscreen && !covered;
         let overlay_open = covered
             || self.drawer_open
             || self.omnibox_open
@@ -5195,10 +3985,9 @@ impl Render for Shell {
             view.into_any_element()
         } else {
             let main = self.render_main(rail_mode, wide, overlay_open, window, cx);
-            let show_rail = rail_mode && !browser_full && (!self.browser_open || self.browser_sidebar_shown);
             h_flex()
                 .size_full()
-                .when(show_rail, |row| row.child(self.render_rail(expanded, rail_width, cx)))
+                .when(rail_mode, |row| row.child(self.render_rail(expanded, rail_width, cx)))
                 .child(div().flex_1().min_w_0().h_full().child(main))
                 .into_any_element()
         };
@@ -5218,7 +4007,7 @@ impl Render for Shell {
             .child(crate::a11y::frame_marker())
             .child(div().flex_1().min_h_0().w_full().child(body))
             .map(|shell| {
-                if covered || browser_full {
+                if covered {
                     place_notifications(px(0.), window, cx);
                     shell
                 } else {
@@ -5302,19 +4091,6 @@ fn open_search_filter(view: &Entity<FeedView>, window: &mut Window, cx: &mut App
     );
 }
 
-fn youtube_play_badge(width: f32, height: f32) -> Div {
-    div()
-        .w(px(width))
-        .h(px(height))
-        .rounded(px((height * 0.32).round()))
-        .bg(rgb(0xFF0033))
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::new(MaterialIcon::PlayArrow).size(px((height * 0.78).round())).text_color(white()))
-}
-
 fn google_g_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
     div()
         .size(px(size))
@@ -5371,272 +4147,10 @@ fn bing_wordmark() -> Div {
         .child("Bing")
 }
 
-fn gemini_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(linear_gradient(
-            135.,
-            linear_color_stop(rgb(0x4285F4), 0.),
-            linear_color_stop(rgb(0x9B72CB), 1.),
-        ))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::empty().path(crate::assets::GEMINI_ICON).size(px((size * 0.68).round())).text_color(white()))
-}
-
-fn gemini_wordmark() -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(rgb(0x6C8EEF))
-        .child("Gemini")
-}
-
-fn aistudio_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(linear_gradient(
-            135.,
-            linear_color_stop(rgb(0x1A73E8), 0.),
-            linear_color_stop(rgb(0x00BFA5), 1.),
-        ))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::empty().path(crate::assets::AI_STUDIO_ICON).size(px((size * 0.68).round())).text_color(white()))
-}
-
-fn aistudio_wordmark() -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(rgb(0x3B9EFF))
-        .child("AI Studio")
-}
-
-fn github_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(rgb(0x24292F))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::empty().path(crate::assets::GITHUB_ICON).size(px((size * 0.72).round())).text_color(white()))
-}
-
-fn github_wordmark(theme: &gpui_kit::component::Theme) -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(theme.foreground)
-        .child("GitHub")
-}
-
-fn grok_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(rgb(0x111111))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::empty().path(crate::assets::GROK_ICON).size(px((size * 0.72).round())).text_color(white()))
-}
-
-fn grok_wordmark(theme: &gpui_kit::component::Theme) -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(theme.foreground)
-        .child("Grok")
-}
-
-fn github_copilot_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(rgb(0x6E40C9))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(
-            Icon::empty()
-                .path(crate::assets::GITHUB_COPILOT_ICON)
-                .size(px((size * 0.72).round()))
-                .text_color(white()),
-        )
-}
-
-fn github_copilot_wordmark(theme: &gpui_kit::component::Theme) -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(theme.foreground)
-        .child("GH Copilot")
-}
-
-fn copilot_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(linear_gradient(
-            135.,
-            linear_color_stop(rgb(0x2563EB), 0.),
-            linear_color_stop(rgb(0x10B981), 1.),
-        ))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::empty().path(crate::assets::COPILOT_ICON).size(px((size * 0.72).round())).text_color(white()))
-}
-
-fn copilot_wordmark() -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(rgb(0x38BDF8))
-        .child("Copilot")
-}
-
-fn ytmusic_web_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(rgb(0xFF0033))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::empty().path(crate::assets::YTMUSIC_WEB_ICON).size(px((size * 0.72).round())).text_color(white()))
-}
-
-fn ytmusic_web_wordmark(theme: &gpui_kit::component::Theme) -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(theme.foreground)
-        .child("YT Music")
-}
-
-fn pinterest_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {
-    div()
-        .size(px(size))
-        .rounded_full()
-        .bg(rgb(0xE60023))
-        .border_1()
-        .border_color(theme.border)
-        .flex_shrink_0()
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(Icon::empty().path(crate::assets::PINTEREST_ICON).size(px((size * 0.72).round())).text_color(white()))
-}
-
-fn pinterest_wordmark() -> Div {
-    h_flex()
-        .items_center()
-        .text_xs()
-        .font_semibold()
-        .text_color(rgb(0xE60023))
-        .child("Pinterest")
-}
-
-fn tab_display_title(tab: &BrowserTab) -> String {
-    let trimmed = tab.title.trim();
-    if !trimmed.is_empty() {
-        return trimmed.to_owned();
-    }
-    if let Ok(parsed) = url::Url::parse(&tab.url)
-        && let Some(host) = parsed.host_str()
-    {
-        return host.strip_prefix("www.").unwrap_or(host).to_owned();
-    }
-    if ym_i18n::current_locale().starts_with("vi") {
-        "Chrome · Tab mới".to_owned()
-    } else {
-        "Chrome · New Tab".to_owned()
-    }
-}
-
-fn site_icon_for_url(url: &str, theme: &gpui_kit::component::Theme) -> AnyElement {
-    let host = url::Url::parse(url)
-        .ok()
-        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
-        .unwrap_or_default();
-    if host == "music.youtube.com" {
-        ytmusic_web_badge(15., theme).into_any_element()
-    } else if host == "youtube.com" || host.ends_with(".youtube.com") || host == "youtu.be" {
-        youtube_play_badge(16., 11.).into_any_element()
-    } else if host.contains("pinterest.") {
-        pinterest_badge(15., theme).into_any_element()
-    } else if host == "gemini.google.com" {
-        gemini_badge(15., theme).into_any_element()
-    } else if host == "aistudio.google.com" {
-        aistudio_badge(15., theme).into_any_element()
-    } else if host == "google.com" || host.ends_with(".google.com") {
-        google_g_badge(15., theme).into_any_element()
-    } else if host.contains("bing.com") {
-        bing_b_badge(15., theme).into_any_element()
-    } else if host.contains("github.com") {
-        if url.contains("/copilot") {
-            github_copilot_badge(15., theme).into_any_element()
-        } else {
-            github_badge(15., theme).into_any_element()
-        }
-    } else if host.contains("grok.com") || host == "x.ai" {
-        grok_badge(15., theme).into_any_element()
-    } else if host.contains("copilot.com") {
-        copilot_badge(15., theme).into_any_element()
-    } else if host.is_empty() {
-        Icon::empty()
-            .path(crate::assets::CHROME_ICON)
-            .size(px(14.))
-            .text_color(rgb(0x4285F4))
-            .into_any_element()
-    } else {
-        Icon::new(MaterialIcon::PublicOutlined)
-            .size(px(14.))
-            .text_color(theme.muted_foreground)
-            .into_any_element()
-    }
-}
-
 fn omnibox_engine_badge(engine: OmniboxEngine, theme: &gpui_kit::component::Theme) -> AnyElement {
     match engine {
         OmniboxEngine::Google => google_g_badge(20., theme).into_any_element(),
         OmniboxEngine::Bing => bing_b_badge(20., theme).into_any_element(),
-        OmniboxEngine::Gemini => gemini_badge(20., theme).into_any_element(),
         OmniboxEngine::YouTube => div()
             .size(px(20.))
             .rounded_full()
@@ -5785,85 +4299,4 @@ fn clean_browser_media_title(raw: &str, fallback: &str) -> String {
         .unwrap_or(trimmed)
         .trim();
     if stripped.is_empty() { fallback.to_owned() } else { stripped.to_owned() }
-}
-
-pub(crate) fn with_mirrored_gaia_cookies(mut cookies: Vec<ym_signin::SessionCookie>) -> Vec<ym_signin::SessionCookie> {
-    const GAIA_SHARED: &[&str] = &[
-        "SID",
-        "HSID",
-        "SSID",
-        "APISID",
-        "SAPISID",
-        "SIDCC",
-        "__Secure-1PSID",
-        "__Secure-3PSID",
-        "__Secure-1PAPISID",
-        "__Secure-3PAPISID",
-        "__Secure-1PSIDTS",
-        "__Secure-3PSIDTS",
-        "__Secure-1PSIDCC",
-        "__Secure-3PSIDCC",
-    ];
-    let mut yt_names = std::collections::HashSet::<String>::new();
-    let mut google_names = std::collections::HashSet::<String>::new();
-    for c in &cookies {
-        let dom = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
-        if dom == "youtube.com" || dom.ends_with(".youtube.com") {
-            yt_names.insert(c.name.clone());
-        } else if dom == "google.com" || dom.ends_with(".google.com") {
-            google_names.insert(c.name.clone());
-        }
-    }
-    let mut additions = Vec::new();
-    let mut mirrored = std::collections::HashSet::<(String, &'static str)>::new();
-    for c in &cookies {
-        if c.value.is_empty() || !GAIA_SHARED.contains(&c.name.as_str()) {
-            continue;
-        }
-        let dom = c.domain.trim().trim_start_matches('.').to_ascii_lowercase();
-        let target = if (dom == "google.com" || dom.ends_with(".google.com")) && !yt_names.contains(&c.name) {
-            Some("youtube.com")
-        } else if (dom == "youtube.com" || dom.ends_with(".youtube.com")) && !google_names.contains(&c.name) {
-            Some("google.com")
-        } else {
-            None
-        };
-        if let Some(target_domain) = target && mirrored.insert((c.name.clone(), target_domain)) {
-            additions.push(ym_signin::SessionCookie {
-                name: c.name.clone(),
-                value: c.value.clone(),
-                domain: target_domain.to_owned(),
-                path: "/".to_owned(),
-                secure: c.secure || c.name.starts_with("__Secure-"),
-                http_only: c.http_only,
-                expires_at: c.expires_at,
-            });
-        }
-    }
-    cookies.extend(additions);
-    cookies
-}
-
-pub(crate) fn browser_cookie_signature(cookies: &[ym_signin::SessionCookie]) -> u64 {
-    use std::hash::{Hash, Hasher};
-
-    let mut entries: Vec<(&str, &str, &str)> = cookies
-        .iter()
-        .map(|c| (c.domain.trim_start_matches('.'), c.name.as_str(), c.value.as_str()))
-        .collect();
-    entries.sort_unstable();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    entries.hash(&mut hasher);
-    hasher.finish()
-}
-
-fn same_auth_identity(existing: &[ym_engine::StoredCookie], captured: &[ym_signin::SessionCookie]) -> bool {
-    for key in ["SAPISID", "SID", "__Secure-1PAPISID", "__Secure-3PAPISID", "LOGIN_INFO"] {
-        let old = existing.iter().find(|c| c.name == key && !c.value.is_empty()).map(|c| c.value.as_str());
-        let new = captured.iter().find(|c| c.name == key && !c.value.is_empty()).map(|c| c.value.as_str());
-        if let (Some(a), Some(b)) = (old, new) {
-            return a == b;
-        }
-    }
-    true
 }

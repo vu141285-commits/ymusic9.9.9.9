@@ -11,7 +11,6 @@ mod app_update;
 mod assets;
 mod audio_effects;
 mod audio_only;
-mod browser_cookie_dialog;
 mod browser_download_dialog;
 mod browser_view;
 mod caption_style;
@@ -99,7 +98,6 @@ mod yt_playlist;
 
 use gpui_kit::*;
 use ym_common::http::HttpClients;
-use ym_settings::SettingsStore;
 
 use crate::cookie_session::{CookieOpen, LockedJar};
 use crate::graph::AppGraph;
@@ -199,13 +197,6 @@ fn main() {
     let http = HttpClients::new().expect("HTTP client");
     let image_loader = crate::images::image_loader(&data_dir, http.following.clone(), tokio.handle().clone(), &log);
     let app_db = graph::open_app_db(&data_dir, &log).unwrap_or_else(|error| boot_failed(&log, &error));
-    let use_cloudflare_dns = app_db
-        .get_raw(ym_common::http::CLOUDFLARE_DNS_KEY)
-        .ok()
-        .flatten()
-        .is_none_or(|raw| raw != "false");
-    http.set_cloudflare_dns_enabled(use_cloudflare_dns);
-    crate::browser_view::set_cloudflare_dns_enabled(use_cloudflare_dns, None);
     crate::data_files::import_legacy_files(&app_db, &data_dir, &log);
     let reporting = crate::telemetry::start_reporting(
         &log_setup,

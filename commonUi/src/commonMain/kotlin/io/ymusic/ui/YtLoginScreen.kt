@@ -108,8 +108,20 @@ class LoginWebViewState {
     /** Whether the WebView has back history — drives the chrome/back-gesture behaviour. */
     var canGoBack: Boolean by mutableStateOf(false)
 
+    /** Whether the WebView has forward history. */
+    var canGoForward: Boolean by mutableStateOf(false)
+
     /** Set by the shell WebView so the chrome/back gesture can walk the page's own history. */
     var back: (() -> Unit)? = null
+
+    /** Set by the shell WebView for browser forward / reload / navigate actions. */
+    var goForward: (() -> Unit)? = null
+    var reload: (() -> Unit)? = null
+    var loadUrl: ((String) -> Unit)? = null
+
+    /** In-app browser ad-blocker state and blocked request counter. */
+    var adBlockEnabled: Boolean by mutableStateOf(true)
+    var blockedCount: Int by mutableStateOf(0)
 
     /** Set by shells that can open a DevTools window; null hides the chrome button.
      *  Snapshot state so the chrome shows the button once the shell wires it. */
@@ -117,6 +129,18 @@ class LoginWebViewState {
 
     fun goBack() {
         back?.invoke()
+    }
+
+    fun forward() {
+        goForward?.invoke()
+    }
+
+    fun refresh() {
+        reload?.invoke()
+    }
+
+    fun navigate(url: String) {
+        loadUrl?.invoke(url)
     }
 }
 

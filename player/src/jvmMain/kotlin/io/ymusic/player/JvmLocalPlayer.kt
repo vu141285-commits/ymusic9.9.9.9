@@ -1,0 +1,769 @@
+package io.ymusic.player
+
+import androidx.annotation.Keep
+import io.ymusic.mse.DesktopVideoSurface
+import io.ymusic.mse.FileAvNative
+import io.ymusic.mse.FileAvSink
+import io.ymusic.mse.VideoEngine
+import kmpcommon.uri.Uri
+import kmpcommon.uri.filePath
+import kmpcommon.uri.fileUri
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import javax.swing.SwingUtilities
+
+/**
+ * JVM desktop local player, ExoPlayer-shaped:
+ * - Public API is main/AWT only: enqueue and return (except [release], which waits).
+ * - One `player` thread calls [FileAvNative.step] (present).
+ * - Video decode is a FileAv helper thread; audio decode+AudioQueue is another, like MSE.
+ *   The DAC `samples_played` clock is gold; video follows it.
+ * - Pictures go to [videoSurface]'s presenter, which the player claims from load to stop;
+ *   progress and engine state hop to AWT via [SwingUtilities.invokeLater].
+ */
+internal class JvmLocalPlayer(
+    private val videoSurface: DesktopVideoSurface?,
+) : LocalPlayer,
+    CaptionRenderable,
+    FileAvSink {
+    @Volatile private var handle: Long = 0
+
+    /** Held while [handle] is destroyed, by callers off the player thread that read through it. */
+    private val handleLock = Any()
+    private val cmds = LinkedBlockingQueue<() -> Unit>()
+
+    @Volatile private var pumping = false
+
+    private val _status = MutableStateFlow(PlaybackStatus(state = PlaybackState.Idle))
+    override val status: StateFlow<PlaybackStatus> = _status.asStateFlow()
+
+    private val _progress = MutableStateFlow(Progress())
+    override val progress: StateFlow<Progress> = _progress.asStateFlow()
+
+    private val _videoQuality = MutableStateFlow(VideoQualityState.DEFAULT)
+    override val videoQuality: StateFlow<VideoQualityState> = _videoQuality.asStateFlow()
+
+    private val _captions = MutableStateFlow(CaptionState.DEFAULT)
+    override val captions: StateFlow<CaptionState> = _captions.asStateFlow()
+
+    private val _captionLines = MutableStateFlow<List<CaptionLine>>(emptyList())
+    override val captionLines: StateFlow<List<CaptionLine>> = _captionLines.asStateFlow()
+
+    private val nativeCues = ArrayList<LocalCue>()
+    private var sidecarTracks: List<SidecarTrack> = emptyList()
+    private var sidecarCues: List<LocalCue> = emptyList()
+    private var usingSidecar = false
+    private var dumpedCues: Map<Int, List<LocalCue>> = emptyMap()
+
+    private val _audioTracks = MutableStateFlow(AudioTrackState.DEFAULT)
+    override val audioTracks: StateFlow<AudioTrackState> = _audioTracks.asStateFlow()
+
+    @Volatile private var released = false
+
+    @Volatile private var stopped = false
+
+    @Volatile private var appliedConfig = PlaybackConfig()
+
+    @Volatile private var durationMs: Long = Progress.DURATION_UNKNOWN
+
+    @Volatile private var loadedPath: String? = null
+
+    /** The stream index handed to `setAudioIndex`; the native plays it, or the first audio stream when absent. */
+    @Volatile private var audioIndex = -1
+
+    @Volatile private var audioOnly = true
+
+    @Volatile private var videoHidden = false
+
+    @Volatile private var preferVideoQuality = VideoQualityState.AUDIO_ONLY
+
+    @Volatile private var volume: Float = 1f
+
+    @Volatile private var loop = false
+
+    @Volatile private var streams: List<AvStreamRow> = emptyList()
+
+    private val pendingSeekMs = AtomicLong(-1)
+    private val seekQueued = AtomicBoolean(false)
+    private val loadGen = AtomicLong(0)
+    private val uiEpoch = AtomicLong(0)
+    private val progressPosted = AtomicBoolean(false)
+
+    @Volatile private var pendingPosMs: Long = 0
+
+    @Volatile private var pendingDurMs: Long = Progress.DURATION_UNKNOWN
+
+    @Volatile private var pendingVw: Int = 0
+
+    @Volatile private var pendingVh: Int = 0
+
+    /** Under the surface's bind lock, any thread. */
+    private val bindVideo: (Long) -> Unit = { presenter ->
+        val h = handle
+        if (h != 0L) FileAvNative.bindPresenter(h, presenter)
+    }
+
+    private val playerThread = Thread({ playerLoop() }, "player").apply {
+        isDaemon = true
+        start()
+    }
+
+    init {
+        dispatch {
+            handle = FileAvNative.create()
+            if (handle == 0L) {
+                onApp {
+                    _status.update {
+                        it.copy(state = PlaybackState.Error(PlayerError("E60020", "libav file player failed to start")))
+                    }
+                }
+            } else {
+                FileAvNative.setSink(handle, this)
+                videoSurface?.register(VideoEngine.LOCAL, bindVideo)
+            }
+        }
+    }
+
+    private fun dispatch(block: () -> Unit) {
+        if (released) return
+        cmds.offer(block)
+    }
+
+    /** Listener/UI hop. Always posts so player-thread work never runs re-entrantly on AWT. */
+    private fun onApp(block: () -> Unit) {
+        SwingUtilities.invokeLater {
+            if (!released) block()
+        }
+    }
+
+    private fun playerLoop() {
+        while (!stopped) {
+            var cmd = cmds.poll()
+            while (cmd != null) {
+                cmd.invoke()
+                cmd = cmds.poll()
+            }
+            if (stopped) break
+            try {
+                if (released) {
+                    cmd = cmds.poll(50, TimeUnit.MILLISECONDS)
+                    cmd?.invoke()
+                } else if (pumping && handle != 0L) {
+                    FileAvNative.step(handle)
+                } else {
+                    cmd = cmds.poll(50, TimeUnit.MILLISECONDS)
+                    cmd?.invoke()
+                }
+            } catch (_: InterruptedException) {
+                // Drain the shutdown command; do not exit before it runs.
+            }
+        }
+    }
+
+    override fun init() {}
+
+    override fun reset() {
+        if (released) return
+        stop()
+    }
+
+    override fun load(
+        source: PlayableItem.LocalMedia,
+        startPositionMs: Long,
+        playWhenReady: Boolean,
+        config: PlaybackConfig,
+    ) {
+        if (released) return
+        appliedConfig = config
+        applyConfigFlags(config)
+        val path = parseLocalUri(source.uri).toFilePath()
+        val gen = loadGen.incrementAndGet()
+        uiEpoch.incrementAndGet()
+        pendingSeekMs.set(-1)
+        _status.update { it.copy(state = PlaybackState.Prepared(playWhenReady, buffering = true, ended = false)) }
+        _progress.value = Progress(positionMs = startPositionMs.coerceAtLeast(0L))
+        _videoQuality.value = VideoQualityState.DEFAULT.copy(preferredQuality = preferVideoQuality)
+        dispatch {
+            if (handle == 0L || gen != loadGen.get()) return@dispatch
+            // Before the open: the video decoder picks D3D11VA from the bound presenter.
+            videoSurface?.claim(VideoEngine.LOCAL)
+            FileAvNative.setVolume(handle, volume.toDouble())
+            audioIndex = -1
+            FileAvNative.setAudioIndex(handle, audioIndex)
+            FileAvNative.setVideoEnabled(handle, !audioOnly && !videoHidden)
+            FileAvNative.setSpeed(handle, config.speed.coerceAtLeast(0.05f).toDouble())
+            FileAvNative.setPitch(handle, config.pitchFactor.toDouble())
+            FileAvNative.setEq(handle, FloatArray(10) { i -> config.eqBands.getOrElse(i) { 0f } })
+            FileAvNative.setBass(handle, config.bassBoostDb)
+            FileAvNative.setVirtualizer(handle, config.virtualizer)
+            FileAvNative.setPreamp(handle, config.preampDb)
+            val opened = FileAvNative.open(handle, path) == 0
+            if (gen != loadGen.get()) return@dispatch
+            if (!opened) {
+                failOpen(path)
+                return@dispatch
+            }
+            loadedPath = path
+            streams = FileAvNative.streams(handle).mapNotNull(::parseAvStream)
+            sidecarTracks = LocalSidecarCaptions.find(path)
+            dumpedCues = dumpEmbeddedCaptions()
+            synchronized(nativeCues) { nativeCues.clear() }
+            applyNativeCaption(config)
+            val dur = FileAvNative.duration(handle)
+            durationMs = if (dur > 0) (dur * 1000.0).toLong() else Progress.DURATION_UNKNOWN
+            val srcVideo = streams.firstOrNull { it.kind == KIND_VIDEO }
+            FileAvNative.seek(handle, startPositionMs.coerceAtLeast(0L) / 1000.0)
+            if (playWhenReady) FileAvNative.play(handle) else FileAvNative.pause(handle)
+            pumping = playWhenReady
+            val size = if (srcVideo != null && !audioOnly && srcVideo.width > 0 && srcVideo.height > 0) {
+                VideoSize(srcVideo.width, srcVideo.height)
+            } else {
+                null
+            }
+            onApp {
+                if (gen != loadGen.get()) return@onApp
+                publishTracks(config)
+                _status.update {
+                    val s = it.state as? PlaybackState.Prepared
+                    it.copy(
+                        state = s?.copy(buffering = false) ?: PlaybackState.Prepared(playWhenReady, false, false),
+                        videoSize = size,
+                    )
+                }
+            }
+        }
+    }
+
+    override fun play() {
+        if (released || loadedPath == null) return
+        _status.update {
+            val s = it.state
+            it.copy(
+                state = if (s is PlaybackState.Prepared) {
+                    s.copy(playWhenReady = true, ended = false)
+                } else {
+                    PlaybackState.Prepared(true, buffering = false, ended = false)
+                },
+            )
+        }
+        dispatch {
+            if (handle != 0L) FileAvNative.play(handle)
+            pumping = true
+        }
+    }
+
+    override fun pause() {
+        if (released) return
+        _status.update {
+            val s = it.state as? PlaybackState.Prepared ?: return
+            it.copy(state = s.copy(playWhenReady = false))
+        }
+        dispatch {
+            pumping = false
+            if (handle != 0L) FileAvNative.pause(handle)
+        }
+    }
+
+    override fun seekTo(positionMs: Long) {
+        if (released || loadedPath == null) return
+        val ms = positionMs.coerceAtLeast(0L)
+        pendingSeekMs.set(ms)
+        uiEpoch.incrementAndGet()
+        _progress.update { it.copy(positionMs = ms, durationMs = durationMs) }
+        if (!seekQueued.compareAndSet(false, true)) return
+        dispatch {
+            seekQueued.set(false)
+            if (handle == 0L) return@dispatch
+            while (!released) {
+                val s = pendingSeekMs.getAndSet(-1)
+                if (s < 0) break
+                synchronized(nativeCues) { nativeCues.clear() }
+                FileAvNative.seek(handle, s / 1000.0)
+            }
+        }
+    }
+
+    override fun stop() {
+        if (released) return
+        loadGen.incrementAndGet()
+        uiEpoch.incrementAndGet()
+        pendingSeekMs.set(-1)
+        loadedPath = null
+        streams = emptyList()
+        sidecarTracks = emptyList()
+        sidecarCues = emptyList()
+        usingSidecar = false
+        synchronized(nativeCues) { nativeCues.clear() }
+        _captionLines.value = emptyList()
+        _progress.value = Progress()
+        _status.update { it.copy(state = PlaybackState.Idle) }
+        dispatch {
+            pumping = false
+            if (handle != 0L) {
+                FileAvNative.pause(handle)
+                FileAvNative.close(handle)
+            }
+            videoSurface?.release(VideoEngine.LOCAL)
+        }
+    }
+
+    override fun setConfig(config: PlaybackConfig) {
+        if (released) return
+        val prev = appliedConfig
+        appliedConfig = config
+        loop = config.loop
+        if (config.volume != prev.volume) {
+            volume = config.volume.coerceIn(0f, 1f)
+            dispatch { if (handle != 0L) FileAvNative.setVolume(handle, volume.toDouble()) }
+        }
+        if (config.speed != prev.speed) {
+            dispatch { if (handle != 0L) FileAvNative.setSpeed(handle, config.speed.coerceAtLeast(0.05f).toDouble()) }
+        }
+        if (config.pitchFactor != prev.pitchFactor) {
+            dispatch { if (handle != 0L) FileAvNative.setPitch(handle, config.pitchFactor.toDouble()) }
+        }
+        if (config.eqBands != prev.eqBands || config.bassBoostDb != prev.bassBoostDb ||
+            config.virtualizer != prev.virtualizer || config.preampDb != prev.preampDb
+        ) {
+            val bands = FloatArray(10) { i -> config.eqBands.getOrElse(i) { 0f } }
+            dispatch {
+                if (handle != 0L) {
+                    FileAvNative.setEq(handle, bands)
+                    FileAvNative.setBass(handle, config.bassBoostDb)
+                    FileAvNative.setVirtualizer(handle, config.virtualizer)
+                    FileAvNative.setPreamp(handle, config.preampDb)
+                }
+            }
+        }
+        val quality = config.preferVideoQuality.first
+        if (quality != prev.preferVideoQuality.first || config.audioOnly != prev.audioOnly) {
+            preferVideoQuality = quality
+            audioOnly = config.audioOnly
+            _status.update {
+                it.copy(videoSize = if (audioOnly) null else videoSizeFromStreams() ?: it.videoSize)
+            }
+            publishVideoQuality()
+        }
+        if (config.audioOnly != prev.audioOnly || config.videoHidden != prev.videoHidden) {
+            videoHidden = config.videoHidden
+            dispatch {
+                if (handle != 0L) FileAvNative.setVideoEnabled(handle, !audioOnly && !videoHidden)
+            }
+        }
+        if (config.preferCaptionLanguage != prev.preferCaptionLanguage ||
+            config.captionVisible != prev.captionVisible
+        ) {
+            publishCaptions(config)
+            if (!config.captionVisible) _captionLines.value = emptyList()
+            dispatch {
+                if (handle == 0L) return@dispatch
+                applyNativeCaption(config)
+                val live = config.captionVisible && !usingSidecar
+                if (live) {
+                    synchronized(nativeCues) { nativeCues.clear() }
+                    val pos = FileAvNative.position(handle)
+                    if (pos >= 0) FileAvNative.seek(handle, pos)
+                }
+                onApp { emitCaptionLines(pendingPosMs / 1000.0) }
+            }
+        }
+    }
+
+    override fun selectAudioTrack(id: String) {
+        if (released) return
+        val index = id.toIntOrNull() ?: return
+        _audioTracks.update { it.copy(selectedId = id) }
+        val path = loadedPath ?: return
+        val playing = (_status.value.state as? PlaybackState.Prepared)?.playWhenReady == true
+        dispatch {
+            if (handle == 0L) return@dispatch
+            audioIndex = index
+            FileAvNative.setAudioIndex(handle, audioIndex)
+            reopenAtPlayhead(playing, path)
+        }
+    }
+
+    override fun pcmLevels(out: FloatArray): Int {
+        val h = handle
+        if (released || h == 0L || out.isEmpty()) return 0
+        return FileAvNative.pcmLevels(h, out)
+    }
+
+    override fun presentedFrames(): Int =
+        synchronized(handleLock) {
+            val h = handle
+            if (released || h == 0L) 0 else FileAvNative.frames(h)
+        }
+
+    override fun release() {
+        if (released) return
+        cmds.offer {
+            pumping = false
+            if (handle != 0L) {
+                videoSurface?.release(VideoEngine.LOCAL)
+                videoSurface?.unregister(VideoEngine.LOCAL, bindVideo)
+                synchronized(handleLock) {
+                    FileAvNative.destroy(handle)
+                    handle = 0
+                }
+            }
+            stopped = true
+        }
+        released = true
+        loadGen.incrementAndGet()
+        uiEpoch.incrementAndGet()
+        playerThread.interrupt()
+        if (Thread.currentThread() !== playerThread) {
+            try {
+                playerThread.join(5_000)
+            } catch (_: InterruptedException) {
+            }
+        }
+        _status.update { it.copy(state = PlaybackState.Uninitialized(isInitializing = false)) }
+    }
+
+    @Keep
+    override fun onCaption(id: Int, startSec: Double, endSec: Double, text: String) {
+        if (released || text.isBlank()) return
+        val cue = LocalCue(id, startSec, endSec, text.trim())
+        synchronized(nativeCues) {
+            nativeCues.add(cue)
+            val cutoff = pendingPosMs / 1000.0 - 30.0
+            nativeCues.removeAll { it.endSec < cutoff }
+        }
+        onApp { emitCaptionLines(pendingPosMs / 1000.0) }
+    }
+
+    @Keep
+    override fun onProgress(positionSec: Double, durationSec: Double, width: Int, height: Int) {
+        if (released) return
+        if (pendingSeekMs.get() >= 0) return
+        val pos = (positionSec * 1000.0).toLong().coerceAtLeast(0L)
+        if (durationSec > 0) durationMs = (durationSec * 1000.0).toLong()
+        pendingPosMs = pos
+        pendingDurMs = durationMs
+        pendingVw = width
+        pendingVh = height
+        val epoch = uiEpoch.get()
+        if (progressPosted.compareAndSet(false, true)) {
+            onApp {
+                progressPosted.set(false)
+                if (epoch != uiEpoch.get() || pendingSeekMs.get() >= 0) return@onApp
+                val p = pendingPosMs
+                val d = pendingDurMs
+                _progress.update {
+                    it.copy(positionMs = p, durationMs = d, bufferedPositionMs = d)
+                }
+                emitCaptionLines(p / 1000.0)
+                val w = pendingVw
+                val h = pendingVh
+                if (w > 0 && h > 0 && !audioOnly) {
+                    val cur = _status.value.videoSize
+                    if (cur == null || cur.width != w || cur.height != h) {
+                        _status.update { it.copy(videoSize = VideoSize(w, h)) }
+                    }
+                }
+            }
+        }
+    }
+
+    @Keep
+    override fun onEvent(ended: Boolean, error: String?) {
+        if (released) return
+        if (error != null && error.isNotEmpty()) {
+            fail(error)
+            return
+        }
+        if (!ended) return
+        if (loop && loadedPath != null) {
+            dispatch {
+                if (handle == 0L) return@dispatch
+                FileAvNative.seek(handle, 0.0)
+                FileAvNative.play(handle)
+                pumping = true
+            }
+            return
+        }
+        pumping = false
+        val endPos = durationMs
+        val gen = loadGen.get()
+        onApp {
+            if (gen != loadGen.get()) return@onApp
+            _progress.update { it.copy(positionMs = if (endPos > 0) endPos else it.positionMs) }
+            _status.update {
+                it.copy(state = PlaybackState.Prepared(false, buffering = false, ended = true))
+            }
+        }
+    }
+
+    private fun applyConfigFlags(config: PlaybackConfig) {
+        volume = config.volume.coerceIn(0f, 1f)
+        audioOnly = config.audioOnly
+        videoHidden = config.videoHidden
+        preferVideoQuality = config.preferVideoQuality.first
+        loop = config.loop
+    }
+
+    /** Player thread. `open` rebuilds from current audio_index; video decoder follows want_video. */
+    private fun reopenAtPlayhead(play: Boolean, path: String? = loadedPath) {
+        val file = path ?: return
+        if (handle == 0L) return
+        val pos = FileAvNative.position(handle)
+        if (FileAvNative.open(handle, file) != 0) {
+            failOpen(file)
+            return
+        }
+        loadedPath = file
+        streams = FileAvNative.streams(handle).mapNotNull(::parseAvStream)
+        applyNativeCaption(appliedConfig)
+        FileAvNative.seek(handle, pos)
+        if (play) FileAvNative.play(handle)
+        pumping = play
+        val size = videoSizeFromStreams()
+        onApp {
+            publishTracks(appliedConfig)
+            _status.update { it.copy(videoSize = size) }
+        }
+    }
+
+    private fun videoSizeFromStreams(): VideoSize? {
+        if (audioOnly) return null
+        val v = streams.firstOrNull { it.kind == KIND_VIDEO } ?: return null
+        if (v.width <= 0 || v.height <= 0) return null
+        return VideoSize(v.width, v.height)
+    }
+
+    private fun publishTracks(config: PlaybackConfig) {
+        val auds = streams.filter { it.kind == KIND_AUDIO }
+        _audioTracks.value = AudioTrackState(
+            auds.map { AudioTrack(it.index.toString(), it.lang.ifBlank { "Audio ${it.index}" }) },
+            (auds.firstOrNull { it.index == audioIndex } ?: auds.firstOrNull())?.index?.toString(),
+        )
+        publishVideoQuality()
+        publishCaptions(config)
+    }
+
+    private fun publishVideoQuality() {
+        val video = streams.firstOrNull { it.kind == KIND_VIDEO }
+        val h = video?.let { minOf(it.width, it.height) } ?: 0
+        _videoQuality.value = if (h <= 0) {
+            VideoQualityState(emptyList(), VideoQualityState.AUDIO_ONLY, preferVideoQuality)
+        } else {
+            val opt = VideoQualityState.optionForHeight(h)
+            VideoQualityState(
+                listOf(opt) + VideoQualityState.LOCAL_BASE_OPTIONS,
+                if (audioOnly) VideoQualityState.AUDIO_ONLY else opt.quality,
+                preferVideoQuality,
+            )
+        }
+    }
+
+    private fun publishCaptions(config: PlaybackConfig) {
+        val subs = streams.filter { it.kind == KIND_TEXT }
+        val embedded = subs.map { s ->
+            val lang = s.lang.ifBlank { s.index.toString() }
+            CaptionTrack(lang, captionLabel(s.lang, s.index))
+        }
+        val sides = sidecarTracks.map { CaptionTrack(it.id, it.label) }
+        val tracks = LinkedHashMap<String, CaptionTrack>()
+        for (t in embedded) tracks[captionLangKey(t.languageCode)] = t
+        for (t in sides) tracks[captionLangKey(t.id)] = t
+        val list = tracks.values.toList()
+        _captions.value = if (list.isEmpty()) {
+            CaptionState.DEFAULT
+        } else {
+            val lang = config.preferCaptionLanguage.first
+            val chosen = list.firstOrNull { it.id == lang || it.languageCode.equals(lang, true) }
+                ?: list.first()
+            CaptionState(list, if (config.captionVisible) chosen.id else null)
+        }
+    }
+
+    override fun injectCaptionTracks(tracks: List<InjectedCaptionTrack>) {
+        if (tracks.isEmpty()) return
+        val extra = tracks.map { t ->
+            SidecarTrack(
+                id = t.id,
+                lang = t.languageCode,
+                label = t.displayName,
+                cues = t.cues.mapIndexed { i, c -> LocalCue(i + 1, c.startSec, c.endSec, c.text) },
+            )
+        }
+        sidecarTracks = (sidecarTracks + extra).distinctBy { it.id }
+        onApp {
+            publishCaptions(appliedConfig)
+            if (appliedConfig.captionVisible) {
+                dispatch {
+                    applyNativeCaption(appliedConfig)
+                    onApp { emitCaptionLines(pendingPosMs / 1000.0) }
+                }
+            }
+        }
+    }
+
+    private fun dumpEmbeddedCaptions(): Map<Int, List<LocalCue>> {
+        if (handle == 0L) return emptyMap()
+        val out = LinkedHashMap<Int, List<LocalCue>>()
+        for (s in streams.filter { it.kind == KIND_TEXT }) {
+            val rows = FileAvNative.dumpCaptions(handle, s.index)
+            val cues = rows.mapIndexedNotNull { i, line -> parseDumpedCue(i + 1, line) }
+            if (cues.isNotEmpty()) out[s.index] = cues
+        }
+        return out
+    }
+
+    private fun applyNativeCaption(config: PlaybackConfig) {
+        if (handle == 0L) return
+        if (!config.captionVisible) {
+            usingSidecar = false
+            sidecarCues = emptyList()
+            FileAvNative.setSubtitleIndex(handle, -1)
+            return
+        }
+        val key = config.preferCaptionLanguage.first
+        val keyNorm = captionLangKey(key)
+        val side = sidecarTracks.firstOrNull {
+            captionLangKey(it.id) == keyNorm || captionLangKey(it.lang) == keyNorm
+        }
+        if (side != null) {
+            usingSidecar = true
+            sidecarCues = side.cues
+            FileAvNative.setSubtitleIndex(handle, -1)
+            return
+        }
+        val subs = streams.filter { it.kind == KIND_TEXT }
+        val chosen = subs.firstOrNull { it.lang.equals(key, true) || it.index.toString() == key }
+            ?: subs.firstOrNull()
+        val dumped = chosen?.let { dumpedCues[it.index] }.orEmpty()
+        if (dumped.isNotEmpty()) {
+            usingSidecar = true
+            sidecarCues = dumped
+            FileAvNative.setSubtitleIndex(handle, -1)
+            return
+        }
+        usingSidecar = false
+        sidecarCues = emptyList()
+        FileAvNative.setSubtitleIndex(handle, chosen?.index ?: -1)
+    }
+
+    private fun emitCaptionLines(posSec: Double) {
+        if (!appliedConfig.captionVisible) {
+            if (_captionLines.value.isNotEmpty()) _captionLines.value = emptyList()
+            return
+        }
+        val src = if (usingSidecar) sidecarCues else synchronized(nativeCues) { nativeCues.toList() }
+        val active = src.filter { posSec + 0.05 >= it.startSec && posSec < it.endSec }
+        val lines = active.mapNotNull { cue ->
+            val rows = cue.text.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+            if (rows.isEmpty()) null else CaptionLine(cue.id, rows.joinToString("\n"))
+        }
+        if (lines != _captionLines.value) _captionLines.value = lines
+    }
+
+    private fun fail(message: String) = fail(PlayerError("E60021", message))
+
+    private fun fail(error: PlayerError) {
+        pumping = false
+        onApp {
+            _status.update { it.copy(state = PlaybackState.Error(error)) }
+        }
+        dispatch { if (handle != 0L) FileAvNative.pause(handle) }
+    }
+
+    /** ffmpeg's error is the OS's strerror, in the system language: only the file itself tells it is gone. */
+    private fun failOpen(path: String) {
+        val detail = FileAvNative.lastError(handle).ifBlank { "open failed" }
+        if (!path.contains("://") && !File(path).exists()) {
+            fail(PlayerError(PlayerError.FILE_MISSING, detail, canRetry = false))
+        } else {
+            fail(detail)
+        }
+    }
+}
+
+private const val KIND_AUDIO = 0
+private const val KIND_VIDEO = 1
+private const val KIND_TEXT = 2
+
+private fun parseDumpedCue(id: Int, line: String): LocalCue? {
+    val a = line.indexOf('|')
+    val b = if (a >= 0) line.indexOf('|', a + 1) else -1
+    if (a < 0 || b < 0) return null
+    val start = line.substring(0, a).toDoubleOrNull() ?: return null
+    val end = line.substring(a + 1, b).toDoubleOrNull() ?: return null
+    val text = line.substring(b + 1).trim()
+    if (text.isEmpty()) return null
+    return LocalCue(id, start, end, text)
+}
+
+private fun captionLangKey(code: String): String {
+    val c = code.removePrefix("file:").removePrefix("yt:").lowercase()
+    return when (c) {
+        "vie" -> "vi"
+        "eng" -> "en"
+        "spa" -> "es"
+        "jpn" -> "ja"
+        "ger", "deu" -> "de"
+        "fre", "fra" -> "fr"
+        else -> c
+    }
+}
+
+private fun captionLabel(lang: String, index: Int): String {
+    val code = lang.trim()
+    if (code.isEmpty() || code.equals("und", ignoreCase = true)) return "Caption $index"
+    val tag = when (code.lowercase()) {
+        "vie" -> "vi"
+        "eng" -> "en"
+        "spa" -> "es"
+        "jpn" -> "ja"
+        "kor" -> "ko"
+        "chi", "zho" -> "zh"
+        "ger", "deu" -> "de"
+        "fre", "fra" -> "fr"
+        else -> code
+    }
+    val name = java.util.Locale.forLanguageTag(tag).getDisplayLanguage(java.util.Locale.getDefault())
+    return name.replaceFirstChar { it.uppercase() }.ifBlank { code }
+}
+
+private data class AvStreamRow(
+    val kind: Int,
+    val index: Int,
+    val width: Int,
+    val height: Int,
+    val lang: String,
+    val codec: String,
+)
+
+private fun parseLocalUri(raw: String): Uri {
+    val t = raw.trim()
+    return if (t.contains("://") || t.startsWith("file:")) {
+        Uri.parse(t)
+    } else {
+        fileUri(t)
+    }
+}
+
+private fun Uri.toFilePath(): String =
+    if (scheme?.toString().equals("file", ignoreCase = true)) filePath() else toString()
+
+private fun parseAvStream(line: String): AvStreamRow? {
+    val p = line.split('|')
+    if (p.size < 6) return null
+    return AvStreamRow(
+        kind = p[0].toIntOrNull() ?: return null,
+        index = p[1].toIntOrNull() ?: return null,
+        width = p[2].toIntOrNull() ?: 0,
+        height = p[3].toIntOrNull() ?: 0,
+        lang = p[4],
+        codec = p[5],
+    )
+}
