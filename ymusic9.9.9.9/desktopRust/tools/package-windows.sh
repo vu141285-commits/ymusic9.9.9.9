@@ -18,7 +18,7 @@
 #                           the app folder's executables and DLLs, then the uninstaller and the setup (Inno's SignTool)
 set -euo pipefail
 
-APP_NAME=YMusic
+APP_NAME=youtube
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 build=1

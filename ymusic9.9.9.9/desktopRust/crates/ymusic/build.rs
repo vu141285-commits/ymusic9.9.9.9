@@ -240,7 +240,7 @@ fn copy_webview2_loader() {
     if !same(&loader, &profile_target) {
         let _ = std::fs::copy(&loader, &profile_target);
     }
-    if let Some(bundle_dir) = profile.parent().map(|target| target.join("bundle").join("YMusic"))
+    if let Some(bundle_dir) = profile.parent().map(|target| target.join("bundle").join("youtube"))
         && bundle_dir.is_dir()
     {
         let bundle_target = bundle_dir.join("WebView2Loader.dll");

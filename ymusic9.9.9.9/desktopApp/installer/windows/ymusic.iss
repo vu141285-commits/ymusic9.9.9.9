@@ -8,8 +8,8 @@
 ; Output:
 ;   OutputDir/OutputBaseFilename.exe (self-contained installer, LZMA2)
 
-#define AppName "YMusic"
-#define AppExeName "YMusic.exe"
+#define AppName "youtube"
+#define AppExeName "youtube.exe"
 #define MediaProgId "YMusic.Media"
 ; The app's AppUserModelID (WindowsAppId.ID): the media flyout and taskbar find the app's name and
 ; icon through the shortcut carrying it, and a pin only merges with the running window when they match.

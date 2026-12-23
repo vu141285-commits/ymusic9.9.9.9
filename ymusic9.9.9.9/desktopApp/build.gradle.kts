@@ -376,7 +376,7 @@ compose.desktop {
         }
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "YMusic"
+            packageName = "youtube"
             packageVersion = desktopVersion
             description = "Music player"
             vendor = "YMusic"
