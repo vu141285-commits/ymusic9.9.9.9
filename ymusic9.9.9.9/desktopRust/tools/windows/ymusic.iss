@@ -6,8 +6,8 @@
 ;
 ; Build input: AppSourceDir holds YMusic.exe, ffmpeg.exe and the libav / MinGW runtime DLLs.
 
-#define AppName "youtube"
-#define AppExeName "youtube.exe"
+#define AppName "YouTube"
+#define AppExeName "YouTube.exe"
 #define AppPublisher "YMusic"
 #define AppURL "https://ymusic.io"
 #define MediaProgId "YMusic.Media"
