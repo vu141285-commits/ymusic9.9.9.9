@@ -54,8 +54,6 @@ object FileAvNative {
 
     @JvmStatic external fun setSwapLr(handle: Long, swap: Boolean)
 
-    @JvmStatic external fun setStereoMotion(handle: Long, amount: Float)
-
     @JvmStatic external fun setAudioIndex(handle: Long, index: Int)
 
     /** -1 turns captions off. [index] is the file stream index (`streams()` kind=2). */

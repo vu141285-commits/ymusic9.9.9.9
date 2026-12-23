@@ -96,7 +96,6 @@ void mse_host_set_bass(MseHost *h, float db);
 void mse_host_set_virtualizer(MseHost *h, float width);
 void mse_host_set_preamp(MseHost *h, float db);
 void mse_host_set_swap_lr(MseHost *h, int swap);
-void mse_host_set_stereo_motion(MseHost *h, float amount);
 /* Fixed-position log-frequency bars in 0..1 from the PCM color path. */
 int mse_host_pcm_levels(MseHost *h, float *out, int n);
 

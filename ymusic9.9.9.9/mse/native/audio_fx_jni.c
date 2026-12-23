@@ -85,14 +85,6 @@ Java_io_ymusic_mse_AudioFxNative_setSwapLr(JNIEnv *env, jclass cls, jlong handle
 }
 
 JNIEXPORT void JNICALL
-Java_io_ymusic_mse_AudioFxNative_setStereoMotion(JNIEnv *env, jclass cls, jlong handle, jfloat amount)
-{
-    (void)env;
-    (void)cls;
-    audio_fx_set_stereo_motion((AudioFx *)(intptr_t)handle, amount);
-}
-
-JNIEXPORT void JNICALL
 Java_io_ymusic_mse_AudioFxNative_setSpeed(JNIEnv *env, jclass cls, jlong handle, jfloat speed)
 {
     (void)env;

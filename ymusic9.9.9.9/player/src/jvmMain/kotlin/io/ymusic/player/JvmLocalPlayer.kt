@@ -205,7 +205,6 @@ internal class JvmLocalPlayer(
             FileAvNative.setVirtualizer(handle, config.virtualizer)
             FileAvNative.setPreamp(handle, config.preampDb)
             FileAvNative.setSwapLr(handle, config.swapLr)
-            FileAvNative.setStereoMotion(handle, config.stereoMotion)
             val opened = FileAvNative.open(handle, path) == 0
             if (gen != loadGen.get()) return@dispatch
             if (!opened) {
@@ -333,7 +332,7 @@ internal class JvmLocalPlayer(
         }
         if (config.eqBands != prev.eqBands || config.bassBoostDb != prev.bassBoostDb ||
             config.virtualizer != prev.virtualizer || config.preampDb != prev.preampDb ||
-            config.swapLr != prev.swapLr || config.stereoMotion != prev.stereoMotion
+            config.swapLr != prev.swapLr
         ) {
             val bands = FloatArray(10) { i -> config.eqBands.getOrElse(i) { 0f } }
             dispatch {
@@ -343,7 +342,6 @@ internal class JvmLocalPlayer(
                     FileAvNative.setVirtualizer(handle, config.virtualizer)
                     FileAvNative.setPreamp(handle, config.preampDb)
                     FileAvNative.setSwapLr(handle, config.swapLr)
-                    FileAvNative.setStereoMotion(handle, config.stereoMotion)
                 }
             }
         }

@@ -129,9 +129,9 @@ fn apply_theme(choice: &str, accent: &str, cx: &mut App) {
         card = CardTones { ground: palette.surface_dim, ink: palette.ink_muted };
         menu = menu_style(&palette, accent);
         container = if theme.mode.is_dark() {
-            AccentTones { ground: oklab_lerp(palette.surface, accent, 0.3), ink: oklab_lerp(accent, white(), 0.35) }
+            AccentTones { ground: oklab_lerp(palette.surface, accent, 0.18), ink: oklab_lerp(accent, white(), 0.4) }
         } else {
-            AccentTones { ground: oklab_lerp(palette.surface, accent, 0.15), ink: oklab_lerp(accent, black(), 0.4) }
+            AccentTones { ground: oklab_lerp(palette.surface, accent, 0.14), ink: oklab_lerp(accent, black(), 0.4) }
         };
     });
     cx.set_global(tones);

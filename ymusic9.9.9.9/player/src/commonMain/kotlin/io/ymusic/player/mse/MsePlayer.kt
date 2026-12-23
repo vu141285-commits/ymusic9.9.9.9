@@ -650,20 +650,16 @@ class MsePlayer internal constructor(
             config.eqBands != previous.eqBands ||
             config.bassBoostDb != previous.bassBoostDb ||
             config.virtualizer != previous.virtualizer ||
-            config.preampDb != previous.preampDb
+            config.preampDb != previous.preampDb ||
+            config.swapLr != previous.swapLr
         ) {
             videoSurface.setAudioEffect(
                 FloatArray(10) { index -> config.eqBands.getOrElse(index) { 0f } },
                 config.bassBoostDb.coerceIn(-12f, 12f),
                 config.virtualizer.coerceIn(0f, 2f),
                 config.preampDb.coerceIn(-12f, 12f),
+                config.swapLr,
             )
-        }
-        if (previous == null || config.swapLr != previous.swapLr) {
-            videoSurface.setSwapLr(config.swapLr)
-        }
-        if (previous == null || config.stereoMotion != previous.stereoMotion) {
-            videoSurface.setStereoMotion(config.stereoMotion)
         }
     }
 

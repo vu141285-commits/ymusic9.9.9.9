@@ -30,8 +30,6 @@ object AudioFxNative {
 
     @JvmStatic external fun setSwapLr(handle: Long, swap: Boolean)
 
-    @JvmStatic external fun setStereoMotion(handle: Long, amount: Float)
-
     @JvmStatic external fun stretch(
         handle: Long,
         inBuf: ByteBuffer,

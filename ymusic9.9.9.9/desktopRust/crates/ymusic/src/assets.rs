@@ -265,13 +265,13 @@ impl IconNamed for MaterialIcon {
     }
 }
 
-pub const LOGO_PNG: &[u8] = include_bytes!("../assets/ymusic-512.png");
+pub const LOGO_SVG: &str = include_str!("../assets/ymusic-logo.svg");
 
 /// One rasterized logo per device-pixel size shown (a window shows one or two).
 static LOGOS: Mutex<Vec<(u32, Arc<RenderImage>)>> = Mutex::new(Vec::new());
 
 /// The app logo, full color, as an image `device_px` square: gpui minifies an image unfiltered, so it
-/// must arrive at the size it is shown. Decoded from the PNG asset rather than through the asset map.
+/// must arrive at the size it is shown. Rasterized here rather than through the asset map.
 pub fn logo(device_px: u32, cx: &App) -> Option<Img> {
     match logo_image(device_px.max(1)) {
         Ok(image) => Some(img(image)),
@@ -291,12 +291,18 @@ fn logo_image(side: u32) -> anyhow::Result<Arc<RenderImage>> {
     if let Some((_, image)) = logos.iter().find(|(size, _)| *size == side) {
         return Ok(image.clone());
     }
-    let decoded = image::load_from_memory(LOGO_PNG)?;
-    let mut bgra = decoded.resize_exact(side, side, image::imageops::FilterType::Lanczos3).into_rgba8();
+    let tree = resvg::usvg::Tree::from_str(LOGO_SVG, &resvg::usvg::Options::default())?;
+    let mut pixmap =
+        resvg::tiny_skia::Pixmap::new(side, side).ok_or_else(|| anyhow::anyhow!("no {side} px logo pixmap"))?;
+    let scale = side as f32 / tree.size().width();
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(scale, scale), &mut pixmap.as_mut());
     // gpui images are straight BGRA.
-    for pixel in bgra.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
+    let pixels = pixmap.pixels().iter().flat_map(|pixel| {
+        let color = pixel.demultiply();
+        [color.blue(), color.green(), color.red(), color.alpha()]
+    });
+    let bgra = image::RgbaImage::from_raw(side, side, pixels.collect())
+        .ok_or_else(|| anyhow::anyhow!("logo buffer does not match its size"))?;
     let image = Arc::new(RenderImage::new(vec![image::Frame::new(bgra)]));
     logos.push((side, image.clone()));
     Ok(image)

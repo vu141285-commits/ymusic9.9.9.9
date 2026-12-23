@@ -638,6 +638,8 @@
     <string name="sound_bass">Bass</string>
     <string name="sound_virtualizer_title">Virtualizer</string>
     <string name="sound_eq_hint">Kéo thanh trượt để chỉnh âm thanh</string>
+    <string name="sound_swap_lr">Đảo L ↔ R</string>
+    <string name="sound_swap_lr_active">Đang đảo L ↔ R</string>
 
     <!-- Play again -->
     <string name="play_again_empty">Các danh sách bạn đã phát sẽ hiện ở đây để bạn nghe tiếp từ chỗ đã dừng.</string>

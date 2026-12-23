@@ -86,14 +86,10 @@ actual object MseHostNative {
     @JvmStatic
     actual external fun setVirtualizer(handle: Long, width: Float)
 
-    @JvmStatic
     actual external fun setPreamp(handle: Long, db: Float)
 
     @JvmStatic
     actual external fun setSwapLr(handle: Long, swap: Boolean)
-
-    @JvmStatic
-    actual external fun setStereoMotion(handle: Long, amount: Float)
 
     @JvmStatic
     actual external fun pcmLevels(handle: Long, out: FloatArray): Int

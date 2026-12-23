@@ -37,7 +37,6 @@ void file_av_set_bass(FileAv *p, float db);
 void file_av_set_virtualizer(FileAv *p, float width);
 void file_av_set_preamp(FileAv *p, float db);
 void file_av_set_swap_lr(FileAv *p, int swap);
-void file_av_set_stereo_motion(FileAv *p, float amount);
 int file_av_pcm_levels(FileAv *p, float *out, int n);
 void file_av_set_audio_index(FileAv *p, int stream_index);
 /* -1 = captions off. Text subtitle stream index from file_av_stream_at. */

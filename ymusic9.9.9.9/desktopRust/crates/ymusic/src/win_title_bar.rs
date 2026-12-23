@@ -81,7 +81,7 @@ fn title_bar(window: &mut Window, cx: &mut App) -> GrayscaleText {
         .pl(px(ICON_START))
         .gap(px(TITLE_GAP))
         .window_control_area(WindowControlArea::Drag)
-        .children(crate::assets::logo(logo_px, cx).map(|logo| logo.size(px(ICON_SIZE)).flex_shrink_0().rounded_full()))
+        .children(crate::assets::logo(logo_px, cx).map(|logo| logo.size(px(ICON_SIZE)).flex_shrink_0()))
         .child(
             div()
                 .min_w_0()

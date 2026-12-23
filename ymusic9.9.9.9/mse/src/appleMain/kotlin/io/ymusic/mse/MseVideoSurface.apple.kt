@@ -31,22 +31,14 @@ actual class MseVideoSurface {
         bass: Float,
         virtualizer: Float,
         preamp: Float,
+        swapLr: Boolean,
     ) {
         if (host == 0L) return
         MseHostNative.setEq(host, bands)
         MseHostNative.setBass(host, bass)
         MseHostNative.setVirtualizer(host, virtualizer)
         MseHostNative.setPreamp(host, preamp)
-    }
-
-    actual fun setSwapLr(swap: Boolean) {
-        if (host == 0L) return
-        MseHostNative.setSwapLr(host, swap)
-    }
-
-    actual fun setStereoMotion(amount: Float) {
-        if (host == 0L) return
-        MseHostNative.setStereoMotion(host, amount)
+        MseHostNative.setSwapLr(host, swapLr)
     }
 
     actual fun pcmLevels(out: FloatArray): Int =

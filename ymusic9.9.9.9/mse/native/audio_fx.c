@@ -31,11 +31,9 @@ struct AudioFx {
     float bass_db;
     float preamp_db;
     float width;
-    int swap_lr;
-    float stereo_motion;
-    float motion_phase;
     float speed;
     float pitch;
+    int swap_lr;
     Biquad peak[AFX_BANDS];
     Biquad bass;
     float pre;
@@ -231,8 +229,6 @@ static void rebuild(AudioFx *fx)
         fx->color_on = 1;
     if (fx->swap_lr)
         fx->color_on = 1;
-    if (fx->stereo_motion >= 0.01f)
-        fx->color_on = 1;
 }
 
 AudioFx *audio_fx_create(void)
@@ -295,7 +291,6 @@ void audio_fx_reset(AudioFx *fx)
         bq_clear(&fx->peak[i]);
     bq_clear(&fx->bass);
     fx->lim_gain = 1.f;
-    fx->motion_phase = 0.f;
     memset(fx->vis, 0, sizeof(fx->vis));
     memset(fx->vis_hold, 0, sizeof(fx->vis_hold));
     fx->vis_w = 0;
@@ -374,26 +369,6 @@ void audio_fx_set_preamp(AudioFx *fx, float db)
     pthread_mutex_unlock(&fx->mu);
 }
 
-void audio_fx_set_swap_lr(AudioFx *fx, int swap)
-{
-    if (!fx)
-        return;
-    pthread_mutex_lock(&fx->mu);
-    fx->swap_lr = swap ? 1 : 0;
-    rebuild(fx);
-    pthread_mutex_unlock(&fx->mu);
-}
-
-void audio_fx_set_stereo_motion(AudioFx *fx, float amount)
-{
-    if (!fx)
-        return;
-    pthread_mutex_lock(&fx->mu);
-    fx->stereo_motion = clampf(amount, 0.f, 1.f);
-    rebuild(fx);
-    pthread_mutex_unlock(&fx->mu);
-}
-
 void audio_fx_set_speed(AudioFx *fx, float speed)
 {
     if (!fx)
@@ -409,6 +384,16 @@ void audio_fx_set_pitch(AudioFx *fx, float pitch)
         return;
     pthread_mutex_lock(&fx->mu);
     fx->pitch = clampf(pitch, 0.5f, 2.f);
+    pthread_mutex_unlock(&fx->mu);
+}
+
+void audio_fx_set_swap_lr(AudioFx *fx, int swap)
+{
+    if (!fx)
+        return;
+    pthread_mutex_lock(&fx->mu);
+    fx->swap_lr = swap ? 1 : 0;
+    rebuild(fx);
     pthread_mutex_unlock(&fx->mu);
 }
 
@@ -551,23 +536,6 @@ void audio_fx_color(AudioFx *fx, int16_t *s16, int frames, int ch)
                 side = 0.5f * (l - r) * fx->width;
                 l = mid + side;
                 r = mid - side;
-            }
-            if (nch > 1 && fx->stereo_motion >= 0.01f) {
-                float fs = (float)(fx->rate > 0 ? fx->rate : 48000);
-                float depth = fx->stereo_motion;
-                float rate_hz = 0.12f + 0.58f * depth;
-                float p = sinf(fx->motion_phase) * depth;
-                float a = (p + 1.f) * (0.25f * PI);
-                float gl = cosf(a) * 1.41421356f;
-                float gr = sinf(a) * 1.41421356f;
-                float feed = fabsf(p) * 0.25f;
-                float nl = (l * (1.f - feed) + r * feed) * gl;
-                float nr = (r * (1.f - feed) + l * feed) * gr;
-                l = nl;
-                r = nr;
-                fx->motion_phase += (2.f * PI * rate_hz) / fs;
-                if (fx->motion_phase >= 2.f * PI)
-                    fx->motion_phase -= 2.f * PI;
             }
             if (nch > 1 && fx->swap_lr) {
                 float tmp = l;

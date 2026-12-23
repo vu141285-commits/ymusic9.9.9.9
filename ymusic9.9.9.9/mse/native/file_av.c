@@ -2037,22 +2037,16 @@ void file_av_set_preamp(FileAv *p, float db)
         audio_fx_set_preamp(p->fx, db);
 }
 
-void file_av_set_bass(FileAv *p, float db)
-{
-    if (p && p->fx)
-        audio_fx_set_bass(p->fx, db);
-}
-
 void file_av_set_swap_lr(FileAv *p, int swap)
 {
     if (p && p->fx)
         audio_fx_set_swap_lr(p->fx, swap);
 }
 
-void file_av_set_stereo_motion(FileAv *p, float amount)
+void file_av_set_bass(FileAv *p, float db)
 {
     if (p && p->fx)
-        audio_fx_set_stereo_motion(p->fx, amount);
+        audio_fx_set_bass(p->fx, db);
 }
 
 /* Frames colored at the pull but still queued ahead of the AudioQueue playhead. */

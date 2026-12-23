@@ -230,22 +230,4 @@ object AppSettings {
      * and playWhenReady is true.
      */
     val showFps = BoolSetting("debug.showFps", false)
-
-    /**
-     * FxSound-style equalizer rack state shared with desktopRust:
-     * 15 comma-separated floats (10 base EQ bands, clarity, ambience, surround, dynamic boost, bass boost).
-     */
-    val eqFxSound = StringSetting("player.eq.fxsound", "")
-
-    /** Swap Left and Right stereo channels (L <-> R) in audio_fx.c, shared with desktopRust. */
-    val swapLr = BoolSetting("player.eq.swapLr", false)
-
-    /** Automatic rhythmic L <-> R stereo motion depth (0f..1f) in audio_fx.c, shared with desktopRust. */
-    val stereoMotion = FloatSetting("player.eq.stereoMotion", 0f)
-
-    /** In-app browser ad & tracker blocker toggle, shared with desktopRust. */
-    val browserAdBlock = BoolSetting("browser.adblock", true)
-
-    /** In-app browser omnibox search engine ("google" | "bing" | "youtube" | "music"). */
-    val browserOmniboxEngine = StringSetting("browser.omniboxEngine", "google")
 }

@@ -9,8 +9,6 @@ const SPEED_KEY: &str = "player.speed";
 const PITCH_KEY: &str = "player.pitch";
 /// bass, virtualizer, 10 bands, preamp: preamp last, so 12-value saves still load.
 const EQ_KEY: &str = "player.eq";
-const SWAP_LR_KEY: &str = "player.eq.swapLr";
-const STEREO_MOTION_KEY: &str = "player.eq.stereoMotion";
 
 pub const SPEED_RANGE: (f32, f32) = (0.25, 4.0);
 pub const PITCH_RANGE: (f32, f32) = (0.5, 2.0);
@@ -60,18 +58,11 @@ impl AudioEffects {
                 effects.tone.preamp_db = gain(*preamp);
             }
         }
-        if let Ok(Some(raw)) = settings.get_raw(SWAP_LR_KEY) {
-            let trimmed = raw.trim();
-            effects.tone.swap_lr = trimmed == "1" || trimmed.eq_ignore_ascii_case("true");
-        }
-        if let Some(motion) = number(STEREO_MOTION_KEY) {
-            effects.tone.stereo_motion = motion.clamp(0.0, 1.0);
-        }
         effects
     }
 
     /// The settings rows this state saves as.
-    pub fn rows(&self) -> [(&'static str, String); 5] {
+    pub fn rows(&self) -> [(&'static str, String); 3] {
         let tone = &self.tone;
         let float = |value: f32| ym_settings::kotlin_float(value);
         let bands = tone.eq_db.iter().copied().map(float).collect::<Vec<_>>().join(",");
@@ -79,8 +70,6 @@ impl AudioEffects {
             (SPEED_KEY, float(self.speed)),
             (PITCH_KEY, float(self.pitch)),
             (EQ_KEY, format!("{},{},{bands},{}", float(tone.bass_db), float(tone.virtualizer), float(tone.preamp_db))),
-            (SWAP_LR_KEY, if tone.swap_lr { "true" } else { "false" }.to_owned()),
-            (STEREO_MOTION_KEY, float(tone.stereo_motion.clamp(0.0, 1.0))),
         ]
     }
 }

@@ -213,7 +213,6 @@ internal class StubPlayer : Player {
 
     override fun setPreamp(db: Float) {}
     override fun setSwapLr(swap: Boolean) {}
-    override fun setStereoMotion(amount: Float) {}
     override fun setInAppAudioFx(enabled: Boolean) {}
 
     override fun setStableVolume(enabled: Boolean) {}

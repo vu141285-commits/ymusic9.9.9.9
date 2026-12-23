@@ -676,6 +676,8 @@
     <string name="sound_bass">Bass</string>
     <string name="sound_virtualizer_title">Virtualizer</string>
     <string name="sound_eq_hint">Drag a fader to shape the sound</string>
+    <string name="sound_swap_lr">Swap L ↔ R</string>
+    <string name="sound_swap_lr_active">Swapping L ↔ R</string>
 
     <!-- Play again -->
     <string name="play_again_empty">Queues you play show up here, so you can pick up where you left off.</string>

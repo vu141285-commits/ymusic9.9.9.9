@@ -89,6 +89,7 @@ pub fn adopt_saved_bounds(app_db: &ym_settings::AppDb, path: &Path, log: &Logger
     }
 }
 
+#[cfg_attr(target_os = "windows", allow(dead_code))]
 const LOGO_PNG: &[u8] = include_bytes!("../assets/ymusic-512.png");
 
 /// The JVM app's tray scales: a raster per display scale, since one upscaled by the OS turns soft.
@@ -105,19 +106,24 @@ const TRAY_POINTS: f32 = 20.;
 #[cfg(target_os = "linux")]
 const TRAY_LINUX_BASES: [f32; 2] = [16., 22.];
 
-/// The tray icon, full color, a `side` px square of straight RGBA decoded from `ymusic-512.png`.
+/// The tray icon as the JVM app draws it: the logo's disc (`ymusic_logo`), full color, a `side` px
+/// square of straight RGBA. One mask cuts the disc, so its rim antialiases once.
 fn tray_logo(side: u32) -> anyhow::Result<image::RgbaImage> {
-    let decoded = image::load_from_memory(LOGO_PNG)?;
-    let mut rgba = decoded.resize_exact(side, side, image::imageops::FilterType::Lanczos3).into_rgba8();
+    use resvg::tiny_skia::{FillRule, Mask, PathBuilder, Pixmap, Transform};
+    let tree = resvg::usvg::Tree::from_str(crate::assets::LOGO_SVG, &resvg::usvg::Options::default())?;
+    let mut pixmap = Pixmap::new(side, side).ok_or_else(|| anyhow::anyhow!("no {side} px tray pixmap"))?;
+    let scale = side as f32 / tree.size().width();
+    resvg::render(&tree, Transform::from_scale(scale, scale), &mut pixmap.as_mut());
     let radius = side as f32 / 2.;
-    for (x, y, pixel) in rgba.enumerate_pixels_mut() {
-        let dx = x as f32 + 0.5 - radius;
-        let dy = y as f32 + 0.5 - radius;
-        let dist = (dx * dx + dy * dy).sqrt();
-        let coverage = (radius + 0.5 - dist).clamp(0., 1.);
-        pixel[3] = ((pixel[3] as f32) * coverage).round() as u8;
-    }
-    Ok(rgba)
+    let disc = PathBuilder::from_circle(radius, radius, radius).ok_or_else(|| anyhow::anyhow!("no tray disc"))?;
+    let mut mask = Mask::new(side, side).ok_or_else(|| anyhow::anyhow!("no {side} px tray mask"))?;
+    mask.fill_path(&disc, FillRule::Winding, true, Transform::identity());
+    pixmap.apply_mask(&mask);
+    let pixels = pixmap.pixels().iter().flat_map(|pixel| {
+        let color = pixel.demultiply();
+        [color.red(), color.green(), color.blue(), color.alpha()]
+    });
+    image::RgbaImage::from_raw(side, side, pixels.collect()).ok_or_else(|| anyhow::anyhow!("{side} px tray buffer"))
 }
 
 /// The Dock shows the app's logo even when it runs outside an app bundle. A bundled app keeps its

@@ -76,12 +76,14 @@ const CHROME_OMNIBOX_ALT: usize = 11;
 const CHROME_OMNIBOX_SUBMIT: usize = 12;
 const CHROME_BROWSER_GOOGLE: usize = 13;
 const CHROME_BROWSER_BING: usize = 14;
+const CHROME_BROWSER_YOUTUBE: usize = 15;
 
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
 const ADBLOCK_KEY: &str = "browser.adblock";
 const OMNIBOX_HISTORY_LIMIT: usize = 500;
 const OMNIBOX_SUGGEST_DEBOUNCE: Duration = Duration::from_millis(220);
+const YOUTUBE_HOME_URL: &str = "https://www.youtube.com";
 const GOOGLE_HOME_URL: &str = "https://www.google.com";
 const BING_HOME_URL: &str = "https://www.bing.com";
 const GMAIL_HOME_URL: &str = "https://mail.google.com";
@@ -592,6 +594,7 @@ pub struct Shell {
     omnibox_bounds: std::rc::Rc<Cell<Bounds<Pixels>>>,
     _omnibox_sub: Subscription,
     browser_open: bool,
+    browser_fullscreen: bool,
     browser: BrowserHost,
     browser_bounds: std::rc::Rc<Cell<Bounds<Pixels>>>,
     _subscriptions: Vec<Subscription>,
@@ -804,6 +807,7 @@ impl Shell {
             omnibox_bounds: std::rc::Rc::new(Cell::new(Bounds::default())),
             _omnibox_sub: omnibox_sub,
             browser_open: false,
+            browser_fullscreen: false,
             browser,
             browser_bounds: std::rc::Rc::new(Cell::new(Bounds::default())),
             section,
@@ -1933,6 +1937,8 @@ impl Shell {
             return;
         }
         self.browser_open = false;
+        self.browser_fullscreen = false;
+        self.browser_bounds.set(Bounds::default());
         self.browser.hide();
         cx.notify();
     }
@@ -2237,6 +2243,8 @@ impl Shell {
 
     fn select_section(&mut self, section: Section, cx: &mut Context<Self>) {
         self.browser_open = false;
+        self.browser_fullscreen = false;
+        self.browser_bounds.set(Bounds::default());
         self.browser.hide();
         self.now_playing_open = false;
         self.drawer_open = false;
@@ -2296,8 +2304,11 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.browser_open {
-            let browser_bar = self.render_browser_bar(wide, window, cx);
             let browser_pane = self.render_browser_pane(overlay_open, cx);
+            if self.browser_fullscreen {
+                return div().size_full().child(browser_pane).into_any_element();
+            }
+            let browser_bar = self.render_browser_bar(wide, window, cx);
             return v_flex()
                 .size_full()
                 .child(browser_bar)
@@ -2447,6 +2458,28 @@ impl Shell {
         )
         .on_click(move |_, _, cx| cx.open_url(&ext_url));
 
+        let fullscreen_btn = sized_action_icon(
+            "wv-fullscreen",
+            if self.browser_fullscreen {
+                MaterialIcon::FullscreenExit
+            } else {
+                MaterialIcon::Fullscreen
+            },
+            if vi {
+                if self.browser_fullscreen { "Thoát toàn màn hình trình duyệt" } else { "Toàn màn hình trình duyệt" }
+            } else if self.browser_fullscreen {
+                "Exit browser fullscreen"
+            } else {
+                "Browser fullscreen"
+            },
+            18.,
+            30.,
+        )
+        .on_click(cx.listener(|shell, _, _, cx| {
+            shell.browser_fullscreen = !shell.browser_fullscreen;
+            cx.notify();
+        }));
+
         let close_btn = sized_action_icon(
             "wv-close",
             MaterialIcon::Close,
@@ -2587,6 +2620,7 @@ impl Shell {
             })
             .child(adblock_btn)
             .child(open_ext_btn)
+            .child(fullscreen_btn)
             .child(close_btn);
 
         let stored_bounds = self.browser_bounds.clone();
@@ -2797,6 +2831,28 @@ impl Shell {
                 shell.omnibox_submit(value, active, window, cx);
             }));
 
+        let youtube_home_tip: SharedString =
+            if vi { "Mở YouTube.com trong ứng dụng" } else { "Open YouTube.com in app" }.into();
+        let youtube_home = Button::new("browser-youtube-home")
+            .ghost()
+            .h(px(30.))
+            .px(px(8.))
+            .rounded(ButtonRounded::Size(px(999.)))
+            .tooltip(youtube_home_tip.clone())
+            .accessibility_label(youtube_home_tip)
+            .on_click(cx.listener(|shell, _, window, cx| {
+                shell.open_in_browser(YOUTUBE_HOME_URL.to_owned(), window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(5.))
+                    .items_center()
+                    .child(youtube_play_badge(20., 14.))
+                    .when(wide, |row| {
+                        row.child(div().text_xs().font_semibold().text_color(theme.foreground).child("YouTube"))
+                    }),
+            );
+
         let google_home_tip: SharedString =
             if vi { "Mở Google.com trong ứng dụng" } else { "Open Google.com in app" }.into();
         let google_home = Button::new("browser-google-home")
@@ -2938,6 +2994,7 @@ impl Shell {
                     .gap(px(2.))
                     .items_center()
                     .flex_shrink_0()
+                    .child(self.chrome_focus.button(CHROME_BROWSER_YOUTUBE, youtube_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_GOOGLE, google_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx)),
             )
@@ -3327,16 +3384,17 @@ impl Shell {
                 ))
             })
             .when(rail_mode, |bar| bar.child(div().w(px(8.))))
+            .when(discover, |bar| bar.child(youtube_play_badge(26., 18.)))
             .child(
                 crate::a11y::heading("page-title", 1, title)
                     .text_lg()
-                    .font_semibold()
+                    .font_bold()
                     .truncate()
                     .when(discover && wide, |slot| slot.min_w(px(reserve)))
                     .when(!(discover && wide), |slot| slot.flex_1().min_w_0()),
             )
             .when(discover && wide, |bar| {
-                let slot = div().pl_4().flex_1().flex().items_center();
+                let slot = div().pl_3().flex_1().min_w_0().flex().items_center();
                 bar.child(slot.child(self.discover_tabs(true, cx)))
             })
             .when(searchable, |bar| {
@@ -3352,49 +3410,67 @@ impl Shell {
             .into_any_element()
     }
 
-    /// Discover's icon tabs: pill highlights inline in the bar or a full-width row under it.
+    /// Discover's icon + label tabs: sleek pill highlights inline in the bar or a full-width row under it.
     fn discover_tabs(&self, inline: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme();
-        let container = *cx.global::<crate::settings_view::AccentTones>();
-        let mut row = h_flex().id("discover-tabs").role(Role::TabList).aria_label(t(Str::SectionDiscover)).gap_1();
+        let mut row = h_flex()
+            .id("discover-tabs")
+            .role(Role::TabList)
+            .aria_label(t(Str::SectionDiscover))
+            .gap(px(6.))
+            .overflow_x_scroll()
+            .restrict_scroll_to_axis();
         row = if inline {
             row.items_center()
         } else {
-            row.w_full().px_2().py(px(6.)).bg(chrome_tone(cx)).border_b_1().border_color(theme.border)
+            row.w_full().px_3().py(px(6.)).bg(chrome_tone(cx)).border_b_1().border_color(theme.border)
         };
         let tabs = DiscoverTab::listed(self.guest);
         for (index, tab) in tabs.iter().copied().enumerate() {
             let selected = tab == self.discover_tab;
-            let cell = div()
+            let tint = if selected { theme.primary } else { theme.muted_foreground };
+            let cell = h_flex()
                 .id(("discover-tab", index))
                 .role(Role::Tab)
                 .aria_label(tab.label())
                 .aria_selected(selected)
-                .h(px(36.))
+                .h(px(34.))
+                .px_3()
+                .gap(px(6.))
                 .rounded_full()
-                .flex()
+                .flex_shrink_0()
                 .items_center()
                 .justify_center()
-                .relative()
                 .cursor_pointer()
                 .border_1()
-                .border_color(if selected { theme.primary.opacity(0.35) } else { transparent_black() })
-                .when(selected, |cell| cell.bg(container.ground))
+                .border_color(if selected {
+                    theme.primary.opacity(0.45)
+                } else {
+                    theme.border.opacity(0.45)
+                })
+                .bg(if selected {
+                    theme.primary.opacity(0.16)
+                } else {
+                    theme.secondary.opacity(0.45)
+                })
                 .hover(|style| {
                     style.bg(if selected {
-                        container.ground
+                        theme.primary.opacity(0.22)
                     } else {
-                        theme.primary.opacity(HOVER_ALPHA)
+                        theme.secondary
                     })
                 })
-                .child(tab.icon().size(px(21.)).text_color(if selected {
-                    container.ink
-                } else {
-                    theme.muted_foreground
-                }))
+                .child(tab.icon().size(px(18.)).text_color(tint))
+                .child(
+                    div()
+                        .text_xs()
+                        .map(|label| if selected { label.font_semibold() } else { label.font_medium() })
+                        .text_color(if selected { theme.foreground } else { theme.muted_foreground })
+                        .child(tab.label()),
+                )
                 .on_click(cx.listener(move |shell, _, _, cx| shell.set_discover_tab(tab, cx)));
             let cell = self.tab_focus.item(index, cell, cx);
-            row = row.child(if inline { cell.w(px(64.)) } else { cell.flex_1() });
+            row = row.child(cell);
         }
         self.tab_focus.container(row, 0..tabs.len(), cx).into_any_element()
     }
@@ -3447,7 +3523,7 @@ impl Shell {
             .child(
                 div().size(px(logo)).flex_shrink_0().children(
                     crate::assets::logo((logo * self.scale_factor).round() as u32, cx)
-                        .map(|logo| logo.size_full().rounded_full()),
+                        .map(|logo| logo.size_full()),
                 ),
             )
             .child(
@@ -3760,7 +3836,9 @@ impl Shell {
     /// Peels back full screen, Now Playing, the drawer, the omnibox dropdown, then the downloads
     /// or Library songs selection; with none open, a second Esc within the double-click window goes back.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if window.is_fullscreen() {
+        if self.browser_fullscreen {
+            self.browser_fullscreen = false;
+        } else if window.is_fullscreen() {
             window.toggle_fullscreen();
         } else if self.now_playing_open {
             self.now_playing_open = false;
@@ -3974,6 +4052,7 @@ impl Render for Shell {
             _ => None,
         };
         let covered = now_playing || signing_in.is_some();
+        let browser_full = self.browser_open && self.browser_fullscreen && !covered;
         let overlay_open = covered
             || self.drawer_open
             || self.omnibox_open
@@ -3987,7 +4066,7 @@ impl Render for Shell {
             let main = self.render_main(rail_mode, wide, overlay_open, window, cx);
             h_flex()
                 .size_full()
-                .when(rail_mode, |row| row.child(self.render_rail(expanded, rail_width, cx)))
+                .when(rail_mode && !browser_full, |row| row.child(self.render_rail(expanded, rail_width, cx)))
                 .child(div().flex_1().min_w_0().h_full().child(main))
                 .into_any_element()
         };
@@ -4007,7 +4086,7 @@ impl Render for Shell {
             .child(crate::a11y::frame_marker())
             .child(div().flex_1().min_h_0().w_full().child(body))
             .map(|shell| {
-                if covered {
+                if covered || browser_full {
                     place_notifications(px(0.), window, cx);
                     shell
                 } else {
@@ -4089,6 +4168,19 @@ fn open_search_filter(view: &Entity<FeedView>, window: &mut Window, cx: &mut App
         window,
         cx,
     );
+}
+
+fn youtube_play_badge(width: f32, height: f32) -> Div {
+    div()
+        .w(px(width))
+        .h(px(height))
+        .rounded(px((height * 0.32).round()))
+        .bg(rgb(0xFF0033))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(Icon::new(MaterialIcon::PlayArrow).size(px((height * 0.78).round())).text_color(white()))
 }
 
 fn google_g_badge(size: f32, theme: &gpui_kit::component::Theme) -> Div {

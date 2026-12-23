@@ -13,7 +13,6 @@ import io.ymusic.mse.cinterop.mse_host_set_js_event
 import io.ymusic.mse.cinterop.mse_host_set_pitch
 import io.ymusic.mse.cinterop.mse_host_set_preamp
 import io.ymusic.mse.cinterop.mse_host_set_speed
-import io.ymusic.mse.cinterop.mse_host_set_stereo_motion
 import io.ymusic.mse.cinterop.mse_host_set_swap_lr
 import io.ymusic.mse.cinterop.mse_host_set_video_hidden
 import io.ymusic.mse.cinterop.mse_host_set_video_surface
@@ -157,11 +156,6 @@ actual object MseHostNative {
     actual fun setSwapLr(handle: Long, swap: Boolean) {
         if (handle == 0L) return
         mse_host_set_swap_lr(handle.toCPointer<COpaque>(), if (swap) 1 else 0)
-    }
-
-    actual fun setStereoMotion(handle: Long, amount: Float) {
-        if (handle == 0L) return
-        mse_host_set_stereo_motion(handle.toCPointer<COpaque>(), amount)
     }
 
     actual fun setVideoHidden(handle: Long, hidden: Boolean) {

@@ -155,11 +155,7 @@ interface Player {
 
     fun setPreamp(db: Float)
 
-    /** Sets [PlaybackConfig.swapLr] to swap Left and Right stereo channels. */
     fun setSwapLr(swap: Boolean)
-
-    /** Sets [PlaybackConfig.stereoMotion] depth (0f..1f) for automatic rhythmic L <-> R motion. */
-    fun setStereoMotion(amount: Float)
 
     /** Sets [PlaybackConfig.inAppAudioFx]. */
     fun setInAppAudioFx(enabled: Boolean)

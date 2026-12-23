@@ -2472,12 +2472,6 @@ void mse_host_set_swap_lr(MseHost *h, int swap)
         audio_fx_set_swap_lr(h->fx, swap);
 }
 
-void mse_host_set_stereo_motion(MseHost *h, float amount)
-{
-    if (h && h->fx)
-        audio_fx_set_stereo_motion(h->fx, amount);
-}
-
 /* Frames colored at the DAC pull but still queued ahead of the playhead (same model as the clock). */
 static int vis_delay_frames(MseHost *h)
 {

@@ -465,14 +465,6 @@ Java_io_ymusic_mse_MseHostNative_setSwapLr(JNIEnv *env, jclass cls, jlong handle
 }
 
 JNIEXPORT void JNICALL
-Java_io_ymusic_mse_MseHostNative_setStereoMotion(JNIEnv *env, jclass cls, jlong handle, jfloat amount)
-{
-    (void)env;
-    (void)cls;
-    mse_host_set_stereo_motion((MseHost *)(intptr_t)handle, amount);
-}
-
-JNIEXPORT void JNICALL
 Java_io_ymusic_mse_MseHostNative_setVideoHidden(JNIEnv *env, jclass cls, jlong handle, jboolean hidden)
 {
     (void)env;

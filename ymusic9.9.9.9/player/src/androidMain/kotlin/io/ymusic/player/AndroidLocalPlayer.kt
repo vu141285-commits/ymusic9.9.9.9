@@ -371,7 +371,7 @@ internal class AndroidLocalPlayer(
         }
         if (config.eqBands != prev.eqBands || config.bassBoostDb != prev.bassBoostDb ||
             config.virtualizer != prev.virtualizer || config.preampDb != prev.preampDb ||
-            config.swapLr != prev.swapLr || config.stereoMotion != prev.stereoMotion
+            config.swapLr != prev.swapLr
         ) {
             applyColor(config)
         }
@@ -560,7 +560,6 @@ internal class AndroidLocalPlayer(
         AudioFxNative.setVirtualizer(fxHandle, config.virtualizer)
         AudioFxNative.setPreamp(fxHandle, config.preampDb)
         AudioFxNative.setSwapLr(fxHandle, config.swapLr)
-        AudioFxNative.setStereoMotion(fxHandle, config.stereoMotion)
     }
 
     private fun durationOrUnknown(): Long =

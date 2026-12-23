@@ -34,3 +34,20 @@ cp -f tools/windows/ffmpeg.exe target/bundle/YMusic/ffmpeg.exe
 rm -f target/bundle/YMusic-*-setup.exe
 tools/package-windows.sh --setup-only --out "$PWD/target/bundle"
 ./target/bundle/YMusic/YMusic.exe &
+
+
+taskkill //F //IM YMusic.exe 2>/dev/null || true
+export TMP="C:/Users/lenanalebaobao/AppData/Local/Temp" TEMP="$TMP" TMPDIR="/tmp"
+export PATH="$HOME/.cargo/bin:/ucrt64/bin:/c/msys64/ucrt64/bin:/c/msys64/usr/bin:$PATH" && \
+cd /c/Users/lenanalebaobao/Documents/GitHub/YMusicV4/desktopRust && \
+export FFMPEG_BUILD_DIR="/c/Users/lenanalebaobao/Documents/GitHub/ffmpeg-build" && \
+YMUSIC_V4_DIR="/c/Users/lenanalebaobao/Documents/GitHub/YMusicV4" YMUSIC_VERSION_NAME="9.9.9.9" cargo build --release --features production -p ymusic && \
+mkdir -p target/bundle/YMusic && \
+cp -f "$FFMPEG_BUILD_DIR/out/windows-x86_64/pack/"*.dll target/bundle/YMusic/ && \
+(cp -f target/release/*.dll /c/msys64/ucrt64/bin/libwinpthread-1.dll /c/msys64/ucrt64/bin/libz-1.dll target/bundle/YMusic/ 2>/dev/null || true) && \
+cp -f target/release/ymusic.exe target/bundle/YMusic/YMusic.exe && \
+cp -f tools/windows/ffmpeg.exe target/bundle/YMusic/ffmpeg.exe && \
+rm -f target/bundle/YMusic-*-setup.exe && \
+tools/package-windows.sh --setup-only --out "$PWD/target/bundle" && \
+echo "=== THANH CONG LOGO YOUTUBE ==="
+

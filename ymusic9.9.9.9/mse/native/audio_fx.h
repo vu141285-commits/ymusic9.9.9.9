@@ -23,12 +23,10 @@ void audio_fx_set_bass(AudioFx *fx, float db);
 void audio_fx_set_virtualizer(AudioFx *fx, float width);
 /* User level trim, -12..+12 dB, on top of the automatic loudness-matched pre-gain. */
 void audio_fx_set_preamp(AudioFx *fx, float db);
-/* Swap Left and Right stereo channels (0 = normal, non-zero = L <-> R). */
-void audio_fx_set_swap_lr(AudioFx *fx, int swap);
-/* Automatic rhythmic L <-> R stereo motion depth (0 = off, 1 = full sweep). */
-void audio_fx_set_stereo_motion(AudioFx *fx, float amount);
 void audio_fx_set_speed(AudioFx *fx, float speed);
 void audio_fx_set_pitch(AudioFx *fx, float pitch);
+/* Swaps left and right stereo channels when non-zero. */
+void audio_fx_set_swap_lr(AudioFx *fx, int swap);
 
 /* Same-length: EQ, bass, virtualizer, volume. frames = samples per channel.
  * Also feeds the live spectrum used by [audio_fx_levels], even when color is off. */

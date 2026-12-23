@@ -33,8 +33,6 @@ expect object MseHostNative {
 
     fun setSwapLr(handle: Long, swap: Boolean)
 
-    fun setStereoMotion(handle: Long, amount: Float)
-
     /** The picture is off screen: rest the video decoder, keep buffering the chosen quality. */
     fun setVideoHidden(handle: Long, hidden: Boolean)
 

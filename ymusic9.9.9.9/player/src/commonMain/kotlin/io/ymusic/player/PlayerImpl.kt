@@ -117,7 +117,7 @@ internal class PlayerImpl(
             if (it.inAppAudioFx) {
                 it
             } else {
-                it.copy(eqBands = List(10) { 0f }, bassBoostDb = 0f, virtualizer = 1f, preampDb = 0f, swapLr = false, stereoMotion = 0f)
+                it.copy(eqBands = List(10) { 0f }, bassBoostDb = 0f, virtualizer = 1f, preampDb = 0f, swapLr = false)
             }
         }.let {
             val duck = minOf(if (ducked) DUCK_VOLUME else 1f, if (voiceDucked) VOICE_DUCK_VOLUME else 1f)
@@ -400,8 +400,6 @@ internal class PlayerImpl(
     override fun setPreamp(db: Float) = pushConfig(currentConfig.copy(preampDb = db.coerceIn(-12f, 12f)))
 
     override fun setSwapLr(swap: Boolean) = pushConfig(currentConfig.copy(swapLr = swap))
-
-    override fun setStereoMotion(amount: Float) = pushConfig(currentConfig.copy(stereoMotion = amount.coerceIn(0f, 1f)))
 
     override fun setInAppAudioFx(enabled: Boolean) = pushConfig(currentConfig.copy(inAppAudioFx = enabled))
 

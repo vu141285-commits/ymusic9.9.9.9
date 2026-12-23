@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants};
 use gpui_kit::component::menu::{DropdownMenu, PopupMenuItem};
 use gpui_kit::component::{ActiveTheme, Disableable, Icon, Selectable, Sizable, StyledExt, WindowExt, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder;
@@ -1144,9 +1144,9 @@ struct Bands {
 }
 
 /// The narrowest a grid card may render; the column count is however many of these fit.
-const CARD_MIN: f32 = 270.;
+const CARD_MIN: f32 = 310.;
 const COMPACT_MARGIN: f32 = 16.;
-const COMPACT_GUTTER: f32 = 8.;
+const COMPACT_GUTTER: f32 = 12.;
 /// Where the grid starts: two [`CARD_MIN`] cards fit at the compact margin and gutter.
 const GRID_MIN: f32 = 2. * CARD_MIN + COMPACT_GUTTER + 2. * COMPACT_MARGIN;
 /// The sort menu, after any chip.
@@ -1168,13 +1168,13 @@ const ACTION_RETRY_MORE: usize = 10;
 const CHIPS_SHOW_MORE: usize = 64;
 /// A grid card ⋮'s hit circle; its end overhangs into the card inset to bring the glyph to the edge.
 const GRID_MENU_HIT: f32 = 32.;
-const ROW_GAP: f32 = 16.;
+const ROW_GAP: f32 = 20.;
 const FEED_ROW_ESTIMATE: f32 = 112.;
 const CAROUSEL_CELL: f32 = 80.;
 
 impl Bands {
     fn for_width(width: f32) -> Self {
-        let (margin, gutter) = if width >= 840. { (24., 14.) } else { (COMPACT_MARGIN, 10.) };
+        let (margin, gutter) = if width >= 840. { (24., 18.) } else { (COMPACT_MARGIN, COMPACT_GUTTER) };
         let columns = if width < GRID_MIN {
             1
         } else {
@@ -1184,7 +1184,7 @@ impl Bands {
     }
 
     fn inset(&self) -> f32 {
-        10.
+        8.
     }
 }
 
@@ -1488,30 +1488,41 @@ impl FeedView {
     }
 
     fn render_subtitle_line(item: &YtFeedItem, clamp: Option<usize>, cx: &App) -> Option<AnyElement> {
-        let line = subtitle(item)?;
+        let line1 = item.subtitle_line1.clone().filter(|text| !text.is_empty());
+        let line2 = item.subtitle_line2.clone().filter(|text| !text.is_empty());
+        if line1.is_none() && line2.is_none() {
+            return None;
+        }
         let theme = cx.theme();
         let owner_icon = match item.owner_badge.as_deref() {
             Some("artist") => Some((MaterialIcon::MusicNote, theme.primary)),
             Some("verified") => Some((MaterialIcon::CheckCircleRounded, theme.muted_foreground)),
             _ => None,
         };
-        let text = div().flex_1().min_w_0().text_xs().text_color(theme.muted_foreground).map(|text| match clamp {
-            Some(lines) => text.line_clamp(lines),
-            None => text.truncate(),
-        });
-        Some(
-            h_flex()
-                .gap_1()
-                .items_center()
-                .when_some(owner_icon, |row, (icon, color)| {
-                    row.child(Icon::new(icon).size(px(13.)).text_color(color).flex_shrink_0())
-                })
-                .child(text.child(line))
-                .into_any_element(),
-        )
+        let mut column = v_flex().gap(px(2.));
+        if let Some(primary) = line1 {
+            let text = div().flex_1().min_w_0().text_xs().text_color(theme.muted_foreground).map(|text| match clamp {
+                Some(lines) => text.line_clamp(lines),
+                None => text.truncate(),
+            });
+            column = column.child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .when_some(owner_icon, |row, (icon, color)| {
+                        row.child(Icon::new(icon).size(px(13.)).text_color(color).flex_shrink_0())
+                    })
+                    .child(text.child(primary)),
+            );
+        }
+        if let Some(secondary) = line2 {
+            column = column.child(div().text_xs().text_color(theme.muted_foreground.opacity(0.85)).truncate().child(secondary));
+        }
+        Some(column.into_any_element())
     }
 
-    /// A grid card: elevated card surface, 16:9 rounded thumbnail on top, crisp title and subtitle below.
+    /// A grid card: clean YouTube-style borderless 12px-rounded thumbnail with soft hover glow,
+    /// stacked playlist tab, crisp title, and 2-line channel/view metadata.
     fn render_card(
         &self,
         item: &YtFeedItem,
@@ -1530,10 +1541,7 @@ impl FeedView {
             .flex_1()
             .min_w_0()
             .p(px(bands.inset()))
-            .bg(theme.secondary.opacity(0.45))
-            .border_1()
-            .border_color(theme.border.opacity(0.6))
-            .hover(|style| style.bg(theme.secondary).border_color(theme.primary.opacity(0.45)));
+            .hover(|style| style.bg(theme.secondary.opacity(0.65)));
         if item.kind == "channel" {
             let card = card
                 .relative()
@@ -1541,15 +1549,15 @@ impl FeedView {
                     v_flex()
                         .items_center()
                         .gap(px(6.))
-                        .py_1()
+                        .py_2()
                         .child(
                             div()
-                                .size(px(82.))
+                                .size(px(86.))
                                 .rounded_full()
                                 .overflow_hidden()
                                 .bg(theme.muted)
                                 .border_2()
-                                .border_color(theme.primary.opacity(0.35))
+                                .border_color(theme.primary.opacity(0.4))
                                 .when_some(thumb_request_sources(&item.thumbs), |frame, request| {
                                     frame.child(
                                         async_image_of(Some(request))
@@ -1570,15 +1578,13 @@ impl FeedView {
             .relative()
             .w_full()
             .aspect_ratio(16. / 9.)
-            .rounded(px(10.))
+            .rounded(px(12.))
             .overflow_hidden()
             .bg(theme.muted)
-            .border_1()
-            .border_color(theme.border.opacity(0.45))
             .when_some(thumb_request_sources(&item.thumbs), |frame, request| {
-                frame.child(async_image_of(Some(request)).size_full().rounded(px(10.)).object_fit(ObjectFit::Cover))
+                frame.child(async_image_of(Some(request)).size_full().rounded(px(12.)).object_fit(ObjectFit::Cover))
             })
-            .children(self.render_thumb_overlays(item, true, 10., cx));
+            .children(self.render_thumb_overlays(item, true, 12., cx));
         let card = card
             .child(
                 div()
@@ -1596,13 +1602,13 @@ impl FeedView {
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap_1()
+                            .gap(px(4.))
                             .child(div().text_sm().font_semibold().line_clamp(2).child(item.title.clone()))
                             .children(Self::render_subtitle_line(item, None, cx)),
                     )
                     .child({
                         let slot = div().mt(px(2.)).child(more);
-                        if ym_i18n::is_rtl() { slot.ml(px(-4.)) } else { slot.mr(px(-4.)) }
+                        if ym_i18n::is_rtl() { slot.ml(px(-bands.inset())) } else { slot.mr(px(-bands.inset())) }
                     }),
             );
         on_right_click(card, Some(&menu)).into_any_element()
@@ -2189,9 +2195,22 @@ impl Render for FeedView {
             for (index, chip) in self.page.chips.clone().into_iter().enumerate() {
                 let token = chip.token.clone();
                 let loading = self.refiltering == Some(Refilter::Chip(index));
-                let mut button = crate::action_icon::chip(Button::new(("chip", index))).label(chip.title.clone());
-                button = if chip.selected { button.primary() } else { button.outline() };
-                let button = button
+                let variant = if chip.selected {
+                    ButtonCustomVariant::new(cx)
+                        .color(theme.foreground)
+                        .foreground(theme.background)
+                        .hover(theme.foreground.opacity(0.9))
+                        .active(theme.foreground.opacity(0.8))
+                } else {
+                    ButtonCustomVariant::new(cx)
+                        .color(theme.secondary)
+                        .foreground(theme.foreground)
+                        .hover(theme.muted)
+                        .active(theme.muted)
+                };
+                let button = crate::action_icon::chip(Button::new(("chip", index)))
+                    .custom(variant)
+                    .label(chip.title.clone())
                     .selected(chip.selected)
                     .when(loading, |button| button.child(Spinner::new().small()))
                     .on_click(cx.listener(move |view, _, window, cx| {

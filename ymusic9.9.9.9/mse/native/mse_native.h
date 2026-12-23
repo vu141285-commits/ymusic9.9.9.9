@@ -35,7 +35,6 @@ void mse_host_set_bass(void *h, float db);
 void mse_host_set_virtualizer(void *h, float width);
 void mse_host_set_preamp(void *h, float db);
 void mse_host_set_swap_lr(void *h, int swap);
-void mse_host_set_stereo_motion(void *h, float amount);
 void mse_host_set_video_hidden(void *h, int hidden);
 int mse_host_pcm_levels(void *h, float *out, int n);
 

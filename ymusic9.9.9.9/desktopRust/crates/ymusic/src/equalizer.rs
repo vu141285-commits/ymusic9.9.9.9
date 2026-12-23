@@ -57,13 +57,11 @@ const STOP_PRESET: usize = 0;
 const STOP_CLARITY: usize = 1;
 const STOP_AMBIENCE: usize = 2;
 const STOP_SURROUND: usize = 3;
-const STOP_STEREO_MOTION: usize = 4;
-const STOP_DYNAMIC_BOOST: usize = 5;
-const STOP_BASS_BOOST: usize = 6;
-const STOP_BAND_BASE: usize = 7;
+const STOP_DYNAMIC_BOOST: usize = 4;
+const STOP_BASS_BOOST: usize = 5;
+const STOP_BAND_BASE: usize = 6;
 const STOP_POWER: usize = STOP_BAND_BASE + 10;
-const STOP_SWAP_LR: usize = STOP_POWER + 1;
-const STOP_RESET: usize = STOP_SWAP_LR + 1;
+const STOP_RESET: usize = STOP_POWER + 1;
 const STOP_OK: usize = STOP_RESET + 1;
 
 /// `+6`, `−4`, `0`: whole dB, with a true minus.
@@ -106,10 +104,8 @@ struct FxRack {
     clarity: f32,
     ambience: f32,
     surround: f32,
-    stereo_motion: f32,
     dynamic_boost: f32,
     bass_boost: f32,
-    swap_lr: bool,
 }
 
 impl FxRack {
@@ -144,8 +140,6 @@ impl FxRack {
             virtualizer: (1.0 + self.surround * 0.1 + self.ambience * 0.03)
                 .clamp(VIRTUALIZER_RANGE.0, VIRTUALIZER_RANGE.1),
             preamp_db: (self.dynamic_boost * 1.2).clamp(-GAIN_MAX, GAIN_MAX),
-            swap_lr: self.swap_lr,
-            stereo_motion: (self.stereo_motion / FX_MAX).clamp(0.0, 1.0),
         }
     }
 
@@ -155,10 +149,8 @@ impl FxRack {
             clarity: 0.0,
             ambience: 0.0,
             surround: ((tone.virtualizer - 1.0) / 0.1).clamp(0.0, FX_MAX),
-            stereo_motion: (tone.stereo_motion * FX_MAX).clamp(0.0, FX_MAX),
             dynamic_boost: (tone.preamp_db / 1.2).clamp(0.0, FX_MAX),
             bass_boost: (tone.bass_db / 1.2).clamp(0.0, FX_MAX),
-            swap_lr: tone.swap_lr,
         }
     }
 
@@ -168,8 +160,6 @@ impl FxRack {
             && (expected.bass_db - tone.bass_db).abs() < 0.25
             && (expected.preamp_db - tone.preamp_db).abs() < 0.25
             && (expected.virtualizer - tone.virtualizer).abs() < 0.05
-            && expected.swap_lr == tone.swap_lr
-            && (expected.stereo_motion - tone.stereo_motion).abs() < 0.05
     }
 
     fn load(cx: &App, live_tone: &Tone) -> Self {
@@ -186,10 +176,8 @@ impl FxRack {
                 clarity: clamp_fx(nums[10]),
                 ambience: clamp_fx(nums[11]),
                 surround: clamp_fx(nums[12]),
-                stereo_motion: (live_tone.stereo_motion * FX_MAX).clamp(0.0, FX_MAX),
                 dynamic_boost: clamp_fx(nums[13]),
                 bass_boost: clamp_fx(nums[14]),
-                swap_lr: live_tone.swap_lr,
             };
             if parsed.matches_tone(live_tone) {
                 return parsed;
@@ -221,7 +209,6 @@ enum Control {
     Clarity,
     Ambience,
     Surround,
-    StereoMotion,
     DynamicBoost,
     BassBoost,
     Band(usize),
@@ -233,10 +220,9 @@ impl Control {
             Control::Clarity => 0,
             Control::Ambience => 1,
             Control::Surround => 2,
-            Control::StereoMotion => 3,
-            Control::DynamicBoost => 4,
-            Control::BassBoost => 5,
-            Control::Band(index) => 6 + index,
+            Control::DynamicBoost => 3,
+            Control::BassBoost => 4,
+            Control::Band(index) => 5 + index,
         }
     }
 
@@ -245,9 +231,8 @@ impl Control {
             Control::Clarity => Some(0),
             Control::Ambience => Some(1),
             Control::Surround => Some(2),
-            Control::StereoMotion => Some(3),
-            Control::DynamicBoost => Some(4),
-            Control::BassBoost => Some(5),
+            Control::DynamicBoost => Some(3),
+            Control::BassBoost => Some(4),
             Control::Band(_) => None,
         }
     }
@@ -257,7 +242,6 @@ impl Control {
             Control::Clarity => fx.clarity,
             Control::Ambience => fx.ambience,
             Control::Surround => fx.surround,
-            Control::StereoMotion => fx.stereo_motion,
             Control::DynamicBoost => fx.dynamic_boost,
             Control::BassBoost => fx.bass_boost,
             Control::Band(index) => tone.eq_db[index],
@@ -269,7 +253,6 @@ impl Control {
             Control::Clarity => fx.clarity = value.clamp(0., FX_MAX),
             Control::Ambience => fx.ambience = value.clamp(0., FX_MAX),
             Control::Surround => fx.surround = value.clamp(0., FX_MAX),
-            Control::StereoMotion => fx.stereo_motion = value.clamp(0., FX_MAX),
             Control::DynamicBoost => fx.dynamic_boost = value.clamp(0., FX_MAX),
             Control::BassBoost => fx.bass_boost = value.clamp(0., FX_MAX),
             Control::Band(index) => {
@@ -351,7 +334,7 @@ pub struct EqualizerDialog {
     bypassed_fx: Option<FxRack>,
     /// Last painted bounds for interactive canvases.
     graph_area: Rc<Cell<Bounds<Pixels>>>,
-    horiz_areas: [Rc<Cell<Bounds<Pixels>>>; 6],
+    horiz_areas: [Rc<Cell<Bounds<Pixels>>>; 5],
     band_knobs: [Rc<Cell<Bounds<Pixels>>>; 10],
     focus: FocusList,
     scroll: ScrollHandle,
@@ -400,7 +383,6 @@ impl EqualizerDialog {
             Control::Clarity,
             Control::Ambience,
             Control::Surround,
-            Control::StereoMotion,
             Control::DynamicBoost,
             Control::BassBoost,
         ];
@@ -447,12 +429,6 @@ impl EqualizerDialog {
 
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.apply_fx(FxRack::default(), cx);
-    }
-
-    fn toggle_swap_lr(&mut self, cx: &mut Context<Self>) {
-        let mut fx = self.bypassed_fx.unwrap_or(self.fx);
-        fx.swap_lr = !fx.swap_lr;
-        self.apply_fx(fx, cx);
     }
 
     fn toggle_power(&mut self, cx: &mut Context<Self>) {
@@ -586,7 +562,6 @@ impl EqualizerDialog {
             Control::Clarity => STOP_CLARITY,
             Control::Ambience => STOP_AMBIENCE,
             Control::Surround => STOP_SURROUND,
-            Control::StereoMotion => STOP_STEREO_MOTION,
             Control::DynamicBoost => STOP_DYNAMIC_BOOST,
             Control::BassBoost => STOP_BASS_BOOST,
             Control::Band(index) => STOP_BAND_BASE + index,
@@ -687,13 +662,6 @@ impl EqualizerDialog {
             .child(self.horizontal_slider(Control::Ambience, fx.ambience, active, lit == Some(Control::Ambience), cx))
             .child(self.horizontal_slider(Control::Surround, fx.surround, active, lit == Some(Control::Surround), cx))
             .child(self.horizontal_slider(
-                Control::StereoMotion,
-                fx.stereo_motion,
-                active,
-                lit == Some(Control::StereoMotion),
-                cx,
-            ))
-            .child(self.horizontal_slider(
                 Control::DynamicBoost,
                 fx.dynamic_boost,
                 active,
@@ -724,7 +692,6 @@ impl EqualizerDialog {
             Control::Clarity => "Clarity",
             Control::Ambience => "Ambience",
             Control::Surround => "Surround Sound",
-            Control::StereoMotion => "Stereo Motion",
             Control::DynamicBoost => "Dynamic Boost",
             Control::BassBoost => "Bass Boost",
             Control::Band(_) => unreachable!(),
@@ -996,35 +963,7 @@ impl Render for EqualizerDialog {
                             .child(t(Str::SoundEqHint)),
                     )
                     .child(self.power_button(active, cx))
-                    .child(
-                        h_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .justify_end()
-                            .child({
-                                let swapped = active && display_fx.swap_lr;
-                                let inks = Inks::of(cx);
-                                let bg = if swapped { theme.primary.opacity(0.18) } else { inks.panel_bg };
-                                let border = if swapped { theme.primary } else { inks.panel_border };
-                                let fg = if swapped { theme.primary } else { theme.muted_foreground };
-                                let btn = div()
-                                    .id("eq-swap-lr")
-                                    .cursor_pointer()
-                                    .px(px(12.))
-                                    .py(px(6.))
-                                    .rounded(px(8.))
-                                    .bg(bg)
-                                    .border_1()
-                                    .border_color(border)
-                                    .text_size(px(12.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(fg)
-                                    .child(if swapped { "Đang đảo L ↔ R" } else { "Đảo L ↔ R" })
-                                    .on_action(cx.listener(|view, _: &Confirm, _, cx| view.toggle_swap_lr(cx)))
-                                    .on_click(cx.listener(|view, _, _, cx| view.toggle_swap_lr(cx)));
-                                self.focus.item(STOP_SWAP_LR, btn, cx)
-                            }),
-                    ),
+                    .child(div().flex_1().min_w_0()),
             );
 
         let reset = text_button("eq-reset", t(Str::SoundReset), false, true, cx);

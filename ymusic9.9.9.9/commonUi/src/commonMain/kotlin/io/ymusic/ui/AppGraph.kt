@@ -56,6 +56,7 @@ const val PlaybackVolumeKey = "player.volume"
 const val PlaybackSpeedKey = "player.speed"
 const val PlaybackPitchKey = "player.pitch"
 const val PlaybackEqKey = "player.eq"
+const val PlaybackSwapLrKey = "player.swap_lr"
 const val PlaybackShuffleKey = "player.shuffle"
 const val PlaybackLoopModeKey = "player.loopMode"
 
@@ -385,8 +386,7 @@ class AppGraph(
                     eq.getOrNull(12)?.let { player.setPreamp(it) }
                 }
             }
-            player.setSwapLr(settings.flow(AppSettings.swapLr).value)
-            player.setStereoMotion(settings.flow(AppSettings.stereoMotion).value)
+            player.setSwapLr(settings.string(PlaybackSwapLrKey, "0").value == "1")
             launch {
                 player.config.map { it.preferVideoQuality.first }.distinctUntilChanged()
                     .collect { settings.putString(PlaybackQualitySettingKey, it) }
@@ -410,11 +410,7 @@ class AppGraph(
             }
             launch {
                 player.config.map { it.swapLr }.distinctUntilChanged()
-                    .collect { settings.put(AppSettings.swapLr, it) }
-            }
-            launch {
-                player.config.map { it.stereoMotion }.distinctUntilChanged()
-                    .collect { settings.put(AppSettings.stereoMotion, it) }
+                    .collect { settings.putString(PlaybackSwapLrKey, if (it) "1" else "0") }
             }
         }
     }

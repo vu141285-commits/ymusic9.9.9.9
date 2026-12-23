@@ -20,11 +20,8 @@ expect class MseVideoSurface {
         bass: Float,
         virtualizer: Float,
         preamp: Float,
+        swapLr: Boolean = false,
     )
-
-    fun setSwapLr(swap: Boolean)
-
-    fun setStereoMotion(amount: Float)
 
     /** Fixed-position log-frequency bars in 0..1. Returns count written. */
     fun pcmLevels(out: FloatArray): Int

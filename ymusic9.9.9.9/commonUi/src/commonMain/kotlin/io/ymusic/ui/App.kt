@@ -32,7 +32,6 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StarBorder
-import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.History
@@ -171,13 +170,7 @@ import kotlin.math.roundToInt
 /** App-level sections — the drawer's three groups (design/final/drawer.html). */
 /** [id] is persisted (the section a restart resumes): stable, never reused, independent of entry order. */
 /** [key] is what a restart resumes by: fixed, shared with the Rust app, never renamed. */
-enum class AppSection(
-    val key: String,
-    val label: StringResource,
-    val icon: ImageVector,
-    val group: Int,
-    val customLabel: String? = null,
-) {
+enum class AppSection(val key: String, val label: StringResource, val icon: ImageVector, val group: Int) {
     Discover("discover", Res.string.section_discover, Icons.Outlined.OndemandVideo, 0),
     YtMusic("ytmusic", Res.string.section_yt_music, Icons.Default.PlayCircleOutline, 0),
     Library("library", Res.string.section_library, Icons.Outlined.LibraryMusic, 0),
@@ -187,13 +180,8 @@ enum class AppSection(
     Catalogue("catalogue", Res.string.section_catalogue, Icons.Outlined.Palette, 1),
     Donate("donate", Res.string.section_donate, Icons.Outlined.FavoriteBorder, 2),
     Telegram("telegram", Res.string.section_telegram, TelegramIcon, 2),
-    Bing("bing", Res.string.section_feedback, BingIcon, 2, customLabel = "Bing"),
-    Gmail("gmail", Res.string.section_feedback, Icons.Outlined.Email, 2, customLabel = "vu141285@gmail.com"),
     Feedback("feedback", Res.string.section_feedback, Icons.AutoMirrored.Outlined.Chat, 2),
 }
-
-@Composable
-internal fun AppSection.displayLabel(): String = customLabel ?: stringResource(label)
 
 /** Switch the top-level section from within a screen (e.g. Downloads → "Reveal in Library"); no-op
  *  outside the app shell. */
@@ -328,9 +316,6 @@ private sealed interface AppLayer {
     /** The in-app browser on YouTube where the user clears a "captcha" bot challenge. No cookie gate:
      *  closing it is completion — popLayer refreshes the session, then runs every caller's [retries]. */
     class Verify(val state: LoginWebViewState, val retries: MutableList<() -> Unit>) : AppLayer
-
-    /** Embedded web browser for Bing, Gmail, Google, matching desktopRust. */
-    class Browser(val state: LoginWebViewState, val initialUrl: String) : AppLayer
 }
 
 /** The layer's scope logger, the parent for anything opened on top of it (null = the root). */
@@ -341,7 +326,7 @@ private val AppLayer.log: kmpcommon.log.Logger?
         is AppLayer.Channel -> session.log
         is AppLayer.Feed -> session.log
         is AppLayer.MusicBrowse -> session.log
-        is AppLayer.LibrarySearch, is AppLayer.Login, is AppLayer.Verify, is AppLayer.Browser, is AppLayer.PlaylistDownload -> null
+        is AppLayer.LibrarySearch, is AppLayer.Login, is AppLayer.Verify, is AppLayer.PlaylistDownload -> null
     }
 
 /** Tells the player whether the picture is on screen. */
@@ -634,7 +619,7 @@ private fun AppRoot(
                 is AppLayer.Channel -> top.session.close()
                 is AppLayer.Feed -> top.session.close()
                 is AppLayer.MusicBrowse -> top.session.close()
-                is AppLayer.LibrarySearch, is AppLayer.Login, is AppLayer.Verify, is AppLayer.Browser, is AppLayer.PlaylistDownload -> Unit
+                is AppLayer.LibrarySearch, is AppLayer.Login, is AppLayer.Verify, is AppLayer.PlaylistDownload -> Unit
             }
             if (top is AppLayer.Login) afterSignIn = null
             // Closing the account-switcher browser IS its completion (no cookie gate flips while
@@ -889,7 +874,6 @@ private fun AppRoot(
                 // In the sign-in browser, back walks the page's own history first, then leaves.
                 top is AppLayer.Login && top.state.canGoBack -> top.state.goBack()
                 top is AppLayer.Verify && top.state.canGoBack -> top.state.goBack()
-                top is AppLayer.Browser && top.state.canGoBack -> top.state.goBack()
                 layers.isNotEmpty() -> popLayer()
                 nestedBack.active -> nestedBack.back()
                 else -> onSection(AppSection.Discover)
@@ -969,22 +953,6 @@ private fun AppRoot(
                         when (selected) {
                             AppSection.Donate -> graph.openDonation?.invoke()
                             AppSection.Telegram -> uriHandler.openUri(AppLinks(config).telegram)
-                            AppSection.Bing -> {
-                                if (graph.loginBrowser != null) {
-                                    layers.removeAll { it is AppLayer.Browser }
-                                    layers.add(AppLayer.Browser(LoginWebViewState(), BING_HOME_URL))
-                                } else {
-                                    uriHandler.openUri(BING_HOME_URL)
-                                }
-                            }
-                            AppSection.Gmail -> {
-                                if (graph.loginBrowser != null) {
-                                    layers.removeAll { it is AppLayer.Browser }
-                                    layers.add(AppLayer.Browser(LoginWebViewState(), GMAIL_HOME_URL))
-                                } else {
-                                    uriHandler.openUri(GMAIL_HOME_URL)
-                                }
-                            }
                             else -> openSection(selected)
                         }
                         scope.launch { drawer.close() }
@@ -1133,11 +1101,9 @@ private fun AppRoot(
                                                 },
                                             ) {
                                                 DesignAppBar(
-                                                    title = if (section == AppSection.Discover) {
-                                                        stringResource(discoverTab.label)
-                                                    } else {
-                                                        section.displayLabel()
-                                                    },
+                                                    title = stringResource(
+                                                        if (section == AppSection.Discover) discoverTab.label else section.label,
+                                                    ),
                                                     onMenu = if (railWindow) null else { { scope.launch { drawer.open() } } },
                                                     onSearch = sectionSearch,
                                                     // Inline tabs sit right after the title, so the slot
@@ -1245,14 +1211,6 @@ private fun AppRoot(
                                         }
                                         is AppLayer.Verify -> key(top) {
                                             YtVerifyScreen(graph, top.state, onDone = popLayer)
-                                        }
-                                        is AppLayer.Browser -> key(top) {
-                                            InAppBrowserScreen(
-                                                graph = graph,
-                                                initialUrl = top.initialUrl,
-                                                state = top.state,
-                                                onClose = popLayer,
-                                            )
                                         }
                                         // Saveable state (tab picks, folder crumbs, scroll positions) is
                                         // kept per section while its content is out of composition —

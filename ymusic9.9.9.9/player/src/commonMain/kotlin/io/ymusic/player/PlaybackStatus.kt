@@ -74,11 +74,9 @@ data class PlaybackConfig(
     val virtualizer: Float = 1f,
     /** Level trim into the equalizer, −12..+12 dB, on top of its automatic loudness matching. */
     val preampDb: Float = 0f,
-    /** Swap Left and Right stereo channels (L <-> R). */
+    /** Swaps left and right stereo channels in the audio FX path. */
     val swapLr: Boolean = false,
-    /** Automatic rhythmic L <-> R stereo motion depth (0f..1f). */
-    val stereoMotion: Float = 0f,
-    /** False bypasses the equalizer/bass/virtualizer/preamp (system audio effects take over); the values are kept. */
+    /** False bypasses the equalizer/bass/virtualizer/preamp/swap (system audio effects take over); the values are kept. */
     val inAppAudioFx: Boolean = true,
     /** False: no loudness gain ([PlayableItem.loudnessScale], YouTube's), and no YouTube stable-volume track. */
     val stableVolume: Boolean = true,

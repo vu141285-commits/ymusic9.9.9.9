@@ -253,14 +253,6 @@ Java_io_ymusic_mse_FileAvNative_setSwapLr(JNIEnv *env, jclass cls, jlong handle,
 }
 
 JNIEXPORT void JNICALL
-Java_io_ymusic_mse_FileAvNative_setStereoMotion(JNIEnv *env, jclass cls, jlong handle, jfloat amount)
-{
-    (void)env;
-    (void)cls;
-    file_av_set_stereo_motion((FileAv *)(intptr_t)handle, amount);
-}
-
-JNIEXPORT void JNICALL
 Java_io_ymusic_mse_FileAvNative_setAudioIndex(JNIEnv *env, jclass cls, jlong handle, jint index)
 {
     (void)env;

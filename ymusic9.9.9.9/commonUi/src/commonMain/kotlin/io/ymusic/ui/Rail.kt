@@ -562,7 +562,7 @@ private fun ColumnScope.RailSections(
 @Composable
 private fun RailIconItem(section: AppSection, active: Boolean, focusRequester: FocusRequester?, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val label = section.displayLabel()
+    val label = stringResource(section.label)
     Box(
         Modifier.size(RailItemTarget)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
