@@ -434,6 +434,34 @@ mod platform {
             .unwrap_or((false, false))
     }
 
+    pub(super) fn set_cookies(domain: &str, pairs: &[(String, String)]) -> usize {
+        with_webview(|wv| {
+            let mut count = 0usize;
+            for (name, value) in pairs {
+                if name.is_empty() || name.starts_with("__Host-") {
+                    continue;
+                }
+                let js_readable = matches!(
+                    name.as_str(),
+                    "SAPISID" | "APISID" | "__Secure-1PAPISID" | "__Secure-3PAPISID" | "SIDCC" | "PREF"
+                );
+                let mut builder = wry::cookie::Cookie::build((name.clone(), value.clone()))
+                    .domain(domain.to_owned())
+                    .path("/")
+                    .secure(true)
+                    .http_only(!js_readable);
+                if name.starts_with("__Secure-3") {
+                    builder = builder.same_site(wry::cookie::SameSite::None);
+                }
+                if wv.set_cookie(&builder.build()).is_ok() {
+                    count += 1;
+                }
+            }
+            count
+        })
+        .unwrap_or(0)
+    }
+
     pub(super) fn eval_script(js: &str) {
         with_webview(|wv| {
             let _ = wv.evaluate_script(js);
@@ -1099,6 +1127,26 @@ impl BrowserHost {
 
     pub fn can_go_forward(&self) -> bool {
         self.can_go_forward
+    }
+
+    pub fn sync_cookies(&self, jar: &dyn ym_engine::CookieJar) -> usize {
+        let mut total = 0usize;
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
+        if self.status == BrowserStatus::Ready {
+            for (probe, domain) in [
+                ("https://www.youtube.com/", ".youtube.com"),
+                ("https://music.youtube.com/", ".youtube.com"),
+                ("https://accounts.google.com/", ".google.com"),
+                ("https://www.google.com/", ".google.com"),
+            ] {
+                if let Ok(parsed) = url::Url::parse(probe) {
+                    if let Ok(pairs) = jar.load_for_request(&parsed) {
+                        total += platform::set_cookies(domain, &pairs);
+                    }
+                }
+            }
+        }
+        total
     }
 
     pub fn navigate(&mut self, url: String, data_dir: Option<PathBuf>, window: &Window) {

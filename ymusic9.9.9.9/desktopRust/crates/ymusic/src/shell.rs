@@ -1917,11 +1917,14 @@ impl Shell {
         if !self.omnibox.focus_handle(cx).is_focused(window) {
             self.omnibox.update(cx, |state, cx| state.set_value(url.clone(), window, cx));
         }
+        if let Some(graph) = Some(cx.global::<AppGraph>()) { self.browser.sync_cookies(&*graph.cookies); }
         self.browser.navigate(url, Self::browser_data_dir(cx), window);
         cx.notify();
     }
 
     fn on_browser_event(&mut self, event: BrowserEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let is_ready = matches!(event, BrowserEvent::Ready(Ok(())));
+        if is_ready { if let Some(graph) = Some(cx.global::<AppGraph>()) { if self.browser.sync_cookies(&*graph.cookies) > 0 { self.browser.reload(); } } }
         if let Some(url) = self.browser.handle_event(event)
             && self.browser_open
             && !self.omnibox_open
