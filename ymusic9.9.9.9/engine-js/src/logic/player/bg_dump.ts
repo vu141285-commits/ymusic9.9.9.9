@@ -292,7 +292,7 @@ let remints = 0;
 let remintRun: Promise<boolean> | null = null;
 let roundsSinceRemint = 0;
 let tokenAccepted = false;
-const MAX_REMINTS = 3;
+const MAX_REMINTS = 5;
 /** Withheld rounds a re-minted token gets before the next re-roll: its verdict can lag a round. */
 const ROUNDS_BEFORE_NEXT_REMINT = 2;
 

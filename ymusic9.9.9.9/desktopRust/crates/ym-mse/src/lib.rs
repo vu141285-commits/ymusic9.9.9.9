@@ -49,6 +49,17 @@ unsafe extern "C" {
     fn mse_host_set_bass(host: *mut c_void, db: f32);
     fn mse_host_set_virtualizer(host: *mut c_void, width: f32);
     fn mse_host_set_preamp(host: *mut c_void, db: f32);
+    fn audio_fx_set_lr3d_global(
+        swap_lr: c_int,
+        balance: f32,
+        route: c_int,
+        sp_on: c_int,
+        sp_orbit: c_int,
+        sp_angle_deg: f32,
+        sp_orbit_sec: f32,
+        sp_reverb: f32,
+    );
+    fn audio_fx_get_lr3d_angle() -> f32;
     fn mse_host_set_video_hidden(host: *mut c_void, hidden: c_int);
     fn mse_host_pcm_levels(host: *mut c_void, out: *mut f32, count: c_int) -> c_int;
     fn mse_host_samples_played(host: *mut c_void) -> i64;
@@ -412,4 +423,34 @@ pub fn set_log_sink(sink: impl Fn(i32, &str) + Send + Sync + 'static) {
     *LOG_SINK.write().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(sink));
     // SAFETY: `on_log` has the callback's C signature and lives for the process.
     unsafe { mse_set_log_callback(Some(on_log)) };
+}
+
+/// Apply global L/R swap, balance, routing and 3D/8D spatial audio settings (`audio_fx.c`).
+pub fn set_lr3d(
+    swap_lr: bool,
+    balance: f32,
+    route: i32,
+    sp_on: bool,
+    sp_orbit: bool,
+    sp_angle_deg: f32,
+    sp_orbit_sec: f32,
+    sp_reverb: f32,
+) {
+    unsafe {
+        audio_fx_set_lr3d_global(
+            c_int::from(swap_lr),
+            balance,
+            route,
+            c_int::from(sp_on),
+            c_int::from(sp_orbit),
+            sp_angle_deg,
+            sp_orbit_sec,
+            sp_reverb,
+        );
+    }
+}
+
+/// Live 8D azimuth angle in degrees (-180..=180; 0 = front, -90 = left, +90 = right).
+pub fn lr3d_angle_deg() -> f32 {
+    unsafe { audio_fx_get_lr3d_angle() }
 }

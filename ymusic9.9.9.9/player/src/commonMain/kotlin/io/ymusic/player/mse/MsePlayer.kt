@@ -192,6 +192,11 @@ class MsePlayer internal constructor(
         playerJs.published.conflate().collect { remote -> if (remote != null) download(remote) }
     }
 
+    private var poAutoRetries = 0
+    private var lastPoSource: PlayableItem.YtMedia? = null
+    private var lastPoPlayWhenReady = true
+    private var lastPoConfig: PlaybackConfig? = null
+
     override fun init() {
         requireMainThread()
         if (released || session != null) return
@@ -226,6 +231,10 @@ class MsePlayer internal constructor(
         activeSession.config = config
         activeSession.loop = loop
         activeSession.live = source.live
+        if (lastPoSource?.videoId != source.videoId) poAutoRetries = 0
+        lastPoSource = source
+        lastPoPlayWhenReady = playWhenReady
+        lastPoConfig = config
         loadingVideoId = source.videoId
         _progress.value = Progress(positionMs = startPositionMs)
         _status.update { it.copy(details = null) }
@@ -731,7 +740,27 @@ class MsePlayer internal constructor(
 
     private fun applyListen(json: JsonObject) {
         if (json.boolOrNull("poRejected") == true) {
-            // googlevideo rejected this session's PO token: only a fresh session re-attests.
+            // googlevideo rejected this session's PO token: auto-reset once silently before surfacing error.
+            val retrySource = lastPoSource
+            val resumeCfg = lastPoConfig
+            if (!released && retrySource != null && resumeCfg != null && poAutoRetries < 1) {
+                poAutoRetries++
+                val resumePos = _progress.value.positionMs.coerceAtLeast(0L)
+                val resumePlay = lastPoPlayWhenReady
+                log?.log(Logger.Level.WARN, "po token rejected -> auto-reset fresh session at ${resumePos}ms")
+                reset("po token rejected auto-retry")
+                mainScope.launch {
+                    var waited = 0L
+                    while (!released && !_status.value.state.readyToLoad && _status.value.state !is PlaybackState.Error && waited < 20_000L) {
+                        kotlinx.coroutines.delay(150L)
+                        waited += 150L
+                    }
+                    if (!released && _status.value.state.readyToLoad && lastPoSource?.videoId == retrySource.videoId) {
+                        load(retrySource, resumePos, resumePlay, resumeCfg)
+                    }
+                }
+                return
+            }
             tearDownSession("po token rejected")
             fail(TechnicalException(PlayerError.PO_TOKEN_REJECTED, "googlevideo rejected the PO token (StreamProtectionStatus=3)"), "po token rejected", needReset = true)
             return

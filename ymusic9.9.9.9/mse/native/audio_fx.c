@@ -511,38 +511,182 @@ int audio_fx_levels(AudioFx *fx, float *out, int n, int delay_frames)
     return got;
 }
 
+typedef struct {
+    int swap_lr;
+    float balance;
+    int route;       /* 0 = Binh thuong, 1 = Kenh T -> ra P, 2 = Kenh P -> ra T */
+    int sp_on;
+    int sp_orbit;
+    float sp_angle_deg;
+    float sp_orbit_sec;
+    float sp_reverb;
+} Lr3dCfg;
+
+static pthread_mutex_t g_lr3d_mu = PTHREAD_MUTEX_INITIALIZER;
+static Lr3dCfg g_lr3d = {0, 0.f, 0, 0, 1, -132.f, 2.0f, 0.f};
+
+#define LR3D_COMBS 4
+#define LR3D_COMB_MAX 4096
+static float g_rv_buf[2][LR3D_COMBS][LR3D_COMB_MAX];
+static int g_rv_pos[2][LR3D_COMBS];
+static float g_lp_z[2] = {0.f, 0.f};
+
+void audio_fx_set_lr3d_global(
+    int swap_lr,
+    float balance,
+    int route,
+    int sp_on,
+    int sp_orbit,
+    float sp_angle_deg,
+    float sp_orbit_sec,
+    float sp_reverb)
+{
+    pthread_mutex_lock(&g_lr3d_mu);
+    g_lr3d.swap_lr = swap_lr ? 1 : 0;
+    g_lr3d.balance = clampf(balance, -1.f, 1.f);
+    g_lr3d.route = (route == 1 || route == 2) ? route : 0;
+    g_lr3d.sp_on = sp_on ? 1 : 0;
+    g_lr3d.sp_orbit = sp_orbit ? 1 : 0;
+    if (!g_lr3d.sp_orbit) {
+        float a = sp_angle_deg;
+        while (a > 180.f) a -= 360.f;
+        while (a < -180.f) a += 360.f;
+        g_lr3d.sp_angle_deg = a;
+    } else if (!sp_on) {
+        float a = sp_angle_deg;
+        while (a > 180.f) a -= 360.f;
+        while (a < -180.f) a += 360.f;
+        g_lr3d.sp_angle_deg = a;
+    }
+    g_lr3d.sp_orbit_sec = clampf(sp_orbit_sec, 2.0f, 20.0f);
+    g_lr3d.sp_reverb = clampf(sp_reverb, 0.f, 1.f);
+    pthread_mutex_unlock(&g_lr3d_mu);
+}
+
+float audio_fx_get_lr3d_angle(void)
+{
+    float a;
+    pthread_mutex_lock(&g_lr3d_mu);
+    a = g_lr3d.sp_angle_deg;
+    pthread_mutex_unlock(&g_lr3d_mu);
+    return a;
+}
+
 void audio_fx_color(AudioFx *fx, int16_t *s16, int frames, int ch)
 {
-    int i, c, nch;
+    static const float comb_ms_l[LR3D_COMBS] = {29.7f, 37.1f, 41.1f, 43.7f};
+    static const float comb_ms_r[LR3D_COMBS] = {31.3f, 38.9f, 42.3f, 45.1f};
+    Lr3dCfg cfg;
+    int i, k, nch, need_fx;
+    float fs, angle_step, angle_deg;
+    int dlen[2][LR3D_COMBS];
+
     if (!fx || !s16 || frames <= 0)
         return;
     nch = ch < 1 ? 1 : (ch > 2 ? 2 : ch);
+
+    pthread_mutex_lock(&g_lr3d_mu);
+    cfg = g_lr3d;
+    pthread_mutex_unlock(&g_lr3d_mu);
+
     pthread_mutex_lock(&fx->mu);
-    if (fx->color_on) {
+    fs = fx->rate > 0 ? (float)fx->rate : 48000.f;
+    need_fx = cfg.swap_lr || cfg.route != 0 || fabsf(cfg.balance) >= 0.005f || cfg.sp_on || fabsf(fx->volume - 1.f) >= 0.001f;
+
+    if (need_fx) {
+        angle_deg = cfg.sp_angle_deg;
+        angle_step = (cfg.sp_on && cfg.sp_orbit) ? (360.f / (cfg.sp_orbit_sec * fs)) : 0.f;
+
+        for (k = 0; k < LR3D_COMBS; k++) {
+            int dl = (int)(comb_ms_l[k] * 0.001f * fs);
+            int dr = (int)(comb_ms_r[k] * 0.001f * fs);
+            if (dl < 32) dl = 32;
+            if (dl >= LR3D_COMB_MAX) dl = LR3D_COMB_MAX - 1;
+            if (dr < 32) dr = 32;
+            if (dr >= LR3D_COMB_MAX) dr = LR3D_COMB_MAX - 1;
+            dlen[0][k] = dl;
+            dlen[1][k] = dr;
+        }
+
         for (i = 0; i < frames; i++) {
-            float l, r, mid, side, y, peak, target;
-            l = (float)s16[i * nch] * fx->pre;
-            r = nch > 1 ? (float)s16[i * nch + 1] * fx->pre : l;
-            for (c = 0; c < AFX_BANDS; c++) {
-                l = bq_tick(&fx->peak[c], 0, l);
-                if (nch > 1)
-                    r = bq_tick(&fx->peak[c], 1, r);
+            float in_l = (float)s16[i * nch];
+            float in_r = nch > 1 ? (float)s16[i * nch + 1] : in_l;
+            float l = in_l, r = in_r;
+            float peak, target, y;
+
+            /* 1) Dinh tuyen / Dao loa L-R / Can bang kenh */
+            if (nch > 1) {
+                if (cfg.route == 1) {
+                    l = 0.f;
+                    r = in_l;
+                } else if (cfg.route == 2) {
+                    l = in_r;
+                    r = 0.f;
+                } else {
+                    if (cfg.swap_lr) {
+                        float tmp = l;
+                        l = r;
+                        r = tmp;
+                    }
+                    if (cfg.balance > 0.005f) {
+                        l *= (1.f - cfg.balance);
+                    } else if (cfg.balance < -0.005f) {
+                        r *= (1.f + cfg.balance);
+                    }
+                }
             }
-            l = bq_tick(&fx->bass, 0, l);
-            if (nch > 1)
-                r = bq_tick(&fx->bass, 1, r);
-            if (nch > 1 && fabsf(fx->width - 1.f) >= 0.02f) {
-                mid = 0.5f * (l + r);
-                side = 0.5f * (l - r) * fx->width;
-                l = mid + side;
-                r = mid - side;
+
+            /* 2) Am thanh khong gian 3D / 8D + Reverb 3D */
+            if (nch > 1 && cfg.sp_on) {
+                float rad, pan, gl, gr, front, alpha, rev;
+                if (cfg.sp_orbit) {
+                    angle_deg += angle_step;
+                    if (angle_deg > 180.f) angle_deg -= 360.f;
+                    if (angle_deg < -180.f) angle_deg += 360.f;
+                }
+                rad = angle_deg * PI / 180.f;
+                pan = sinf(rad);
+                front = 0.5f * (1.f + cosf(rad));
+                alpha = 0.22f + 0.78f * front;
+                g_lp_z[0] += alpha * (l - g_lp_z[0]);
+                g_lp_z[1] += alpha * (r - g_lp_z[1]);
+                l = g_lp_z[0];
+                r = g_lp_z[1];
+
+                gl = cosf((pan + 1.f) * PI * 0.25f) * 1.12f;
+                gr = sinf((pan + 1.f) * PI * 0.25f) * 1.12f;
+                {
+                    float mono = 0.5f * (l + r);
+                    float sp_l = mono * gl * 0.65f + l * (gl * 0.55f);
+                    float sp_r = mono * gr * 0.65f + r * (gr * 0.55f);
+                    l = sp_l;
+                    r = sp_r;
+                }
+
+                rev = cfg.sp_reverb;
+                if (rev > 0.005f) {
+                    float fb = 0.68f + 0.20f * rev;
+                    float wet_l = 0.f, wet_r = 0.f;
+                    for (k = 0; k < LR3D_COMBS; k++) {
+                        int pl = g_rv_pos[0][k];
+                        int pr = g_rv_pos[1][k];
+                        float yl = g_rv_buf[0][k][pl];
+                        float yr = g_rv_buf[1][k][pr];
+                        g_rv_buf[0][k][pl] = l + yl * fb;
+                        g_rv_buf[1][k][pr] = r + yr * fb;
+                        g_rv_pos[0][k] = (pl + 1) % dlen[0][k];
+                        g_rv_pos[1][k] = (pr + 1) % dlen[1][k];
+                        wet_l += yl;
+                        wet_r += yr;
+                    }
+                    wet_l *= 0.25f;
+                    wet_r *= 0.25f;
+                    l = l * (1.f - 0.18f * rev) + wet_l * (0.55f * rev);
+                    r = r * (1.f - 0.18f * rev) + wet_r * (0.55f * rev);
+                }
             }
-            if (nch > 1 && fx->swap_lr) {
-                float tmp = l;
-                l = r;
-                r = tmp;
-            }
-            /* Peak limiter: instant attack (never over AFX_LIMIT), smooth release. */
+
+            /* Peak limiter chong vo tieng */
             peak = fmaxf(fabsf(l), nch > 1 ? fabsf(r) : 0.f);
             target = peak > AFX_LIMIT ? AFX_LIMIT / peak : 1.f;
             if (target < fx->lim_gain)
@@ -553,6 +697,13 @@ void audio_fx_color(AudioFx *fx, int16_t *s16, int frames, int ch)
             s16[i * nch] = sat16(l * y);
             if (nch > 1)
                 s16[i * nch + 1] = sat16(r * y);
+        }
+
+        if (cfg.sp_on && cfg.sp_orbit) {
+            pthread_mutex_lock(&g_lr3d_mu);
+            if (g_lr3d.sp_on && g_lr3d.sp_orbit)
+                g_lr3d.sp_angle_deg = angle_deg;
+            pthread_mutex_unlock(&g_lr3d_mu);
         }
     }
     pthread_mutex_unlock(&fx->mu);

@@ -42,6 +42,17 @@ int audio_fx_levels(AudioFx *fx, float *out, int n, int delay_frames);
  */
 int audio_fx_stretch(AudioFx *fx, const int16_t *in, int in_frames, int16_t *out, int out_cap, int ch);
 
+void audio_fx_set_lr3d_global(
+    int swap_lr,
+    float balance,
+    int route,
+    int sp_on,
+    int sp_orbit,
+    float sp_angle_deg,
+    float sp_orbit_sec,
+    float sp_reverb);
+float audio_fx_get_lr3d_angle(void);
+
 #ifdef __cplusplus
 }
 #endif
