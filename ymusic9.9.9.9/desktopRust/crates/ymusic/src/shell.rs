@@ -81,6 +81,30 @@ const CHROME_BROWSER_YOUTUBE: usize = 15;
 const OMNIBOX_ENGINE_KEY: &str = "browser.omniboxEngine";
 const OMNIBOX_HISTORY_KEY: &str = "search.history";
 const ADBLOCK_KEY: &str = "browser.adblock";
+const BOOKMARKS_KEY: &str = "browser.bookmarks";
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct SavedBookmark {
+    title: String,
+    url: String,
+}
+
+fn load_saved_bookmarks(raw: Option<String>) -> Vec<SavedBookmark> {
+    raw.and_then(|s| serde_json::from_str::<Vec<SavedBookmark>>(&s).ok())
+        .unwrap_or_default()
+}
+
+fn short_bookmark_title(title: &str, url: &str) -> String {
+    let t = title.trim();
+    if !t.is_empty() {
+        return t.chars().take(28).collect();
+    }
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned()))
+        .filter(|h| !h.is_empty())
+        .unwrap_or_else(|| url.chars().take(28).collect())
+}
 const OMNIBOX_HISTORY_LIMIT: usize = 500;
 const OMNIBOX_SUGGEST_DEBOUNCE: Duration = Duration::from_millis(220);
 const YOUTUBE_HOME_URL: &str = "https://www.youtube.com";
@@ -596,6 +620,7 @@ pub struct Shell {
     browser_open: bool,
     browser_fullscreen: bool,
     browser: BrowserHost,
+    bookmarks: Vec<SavedBookmark>,
     browser_bounds: std::rc::Rc<Cell<Bounds<Pixels>>>,
     _subscriptions: Vec<Subscription>,
 }
@@ -760,6 +785,7 @@ impl Shell {
         let mut browser = BrowserHost::new();
         let adblock_on = settings.get_raw(ADBLOCK_KEY).ok().flatten().is_none_or(|raw| raw != "false");
         browser.set_adblock_enabled(adblock_on);
+        let bookmarks = load_saved_bookmarks(settings.get_raw(BOOKMARKS_KEY).ok().flatten());
         if let Some(mut browser_events) = browser.take_receiver() {
             cx.spawn_in(window, async move |this, cx| {
                 use futures::StreamExt;
@@ -809,6 +835,7 @@ impl Shell {
             browser_open: false,
             browser_fullscreen: false,
             browser,
+            bookmarks,
             browser_bounds: std::rc::Rc::new(Cell::new(Bounds::default())),
             section,
             discover_tab,
@@ -1946,6 +1973,34 @@ impl Shell {
         cx.notify();
     }
 
+    fn toggle_current_bookmark(&mut self, cx: &mut Context<Self>) {
+        let current = self.browser.url().trim().to_owned();
+        if current.is_empty() || (!current.starts_with("http://") && !current.starts_with("https://")) {
+            return;
+        }
+        if let Some(pos) = self.bookmarks.iter().position(|b| b.url == current) {
+            self.bookmarks.remove(pos);
+        } else {
+            let title = short_bookmark_title(self.browser.title(), &current);
+            self.bookmarks.push(SavedBookmark { title, url: current });
+        }
+        if let Ok(json) = serde_json::to_string(&self.bookmarks) {
+            persist_setting(cx, BOOKMARKS_KEY, json);
+        }
+        cx.notify();
+    }
+
+    fn remove_bookmark(&mut self, url: &str, cx: &mut Context<Self>) {
+        let before = self.bookmarks.len();
+        self.bookmarks.retain(|b| b.url != url);
+        if self.bookmarks.len() != before {
+            if let Ok(json) = serde_json::to_string(&self.bookmarks) {
+                persist_setting(cx, BOOKMARKS_KEY, json);
+            }
+            cx.notify();
+        }
+    }
+
     fn toggle_browser_adblock(&mut self, cx: &mut Context<Self>) {
         let next = !self.browser.adblock_enabled();
         self.browser.set_adblock_enabled(next);
@@ -2972,7 +3027,105 @@ impl Shell {
         let dropdown = (self.omnibox_open && self.omnibox_bounds.get().size.width > px(0.))
             .then(|| self.render_omnibox_dropdown(&typed, cx));
 
-        h_flex()
+        let bm_current_url = self.browser.url().trim().to_owned();
+        let bm_can_save = bm_current_url.starts_with("http://") || bm_current_url.starts_with("https://");
+        let bm_is_saved = bm_can_save && self.bookmarks.iter().any(|b| b.url == bm_current_url);
+        let bm_tip: SharedString = if bm_is_saved {
+            "Bỏ lưu trang này (Dấu trang)".into()
+        } else {
+            "Lưu trang này (Dấu trang)".into()
+        };
+        let bookmark_btn = {
+            let btn = Button::new("browser-bookmark-toggle")
+                .tooltip(bm_tip)
+                .on_click(cx.listener(|shell, _, _, cx| shell.toggle_current_bookmark(cx)))
+                .child(
+                    h_flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(if bm_is_saved {
+                                    Hsla::from(rgb(0xF59E0B))
+                                } else {
+                                    theme.muted_foreground
+                                })
+                                .child(if bm_is_saved { "★" } else { "☆" }),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_medium()
+                                .text_color(if bm_is_saved { theme.foreground } else { theme.muted_foreground })
+                                .child(if bm_is_saved { "Đã lưu" } else { "Lưu" }),
+                        ),
+                );
+            if bm_is_saved { btn.outline() } else { btn.ghost() }
+        };
+
+        let bookmark_bar = (!self.bookmarks.is_empty()).then(|| {
+            let mut row = h_flex()
+                .id("bookmark-bar")
+                .w_full()
+                .px_3()
+                .py(px(4.))
+                .gap(px(6.))
+                .items_center()
+                .flex_wrap()
+                .bg(chrome_tone(cx))
+                .border_b_1()
+                .border_color(theme.border.opacity(0.45));
+            for (idx, bm) in self.bookmarks.iter().enumerate() {
+                let open_url = bm.url.clone();
+                let del_url = bm.url.clone();
+                let tip: SharedString = bm.url.clone().into();
+                let label: SharedString = bm.title.clone().into();
+                row = row.child(
+                    h_flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(theme.border.opacity(0.6))
+                        .child(
+                            Button::new(("bm-open", idx))
+                                .ghost()
+                                .tooltip(tip)
+                                .on_click(cx.listener(move |shell, _, window, cx| {
+                                    shell.open_in_browser(open_url.clone(), window, cx);
+                                }))
+                                .child(
+                                    div()
+                                        .max_w(px(150.))
+                                        .truncate()
+                                        .text_xs()
+                                        .text_color(theme.foreground)
+                                        .child(label),
+                                ),
+                        )
+                        .child(
+                            Button::new(("bm-del", idx))
+                                .ghost()
+                                .tooltip("Xóa dấu trang")
+                                .on_click(cx.listener(move |shell, _, _, cx| {
+                                    shell.remove_bookmark(&del_url, cx);
+                                }))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground)
+                                        .child("×"),
+                                ),
+                        ),
+                );
+            }
+            row
+        });
+
+        let bar = h_flex()
             .id("browser-bar")
             .w_full()
             .px_3()
@@ -2999,9 +3152,15 @@ impl Shell {
                     .flex_shrink_0()
                     .child(self.chrome_focus.button(CHROME_BROWSER_YOUTUBE, youtube_home, cx))
                     .child(self.chrome_focus.button(CHROME_BROWSER_GOOGLE, google_home, cx))
-                    .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx)),
+                    .child(self.chrome_focus.button(CHROME_BROWSER_BING, bing_home, cx))
+                    .child(bookmark_btn),
             )
-            .children(dropdown)
+            .children(dropdown);
+
+        v_flex()
+            .w_full()
+            .child(bar)
+            .children(bookmark_bar)
             .into_any_element()
     }
 
