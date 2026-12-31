@@ -152,6 +152,49 @@ private val EQ_PRESETS = listOf(
     EqPreset(Res.string.sound_preset_electronic, listOf(4f, 3f, 1f, 0f, -2f, 2f, 1f, 2f, 3f, 4f)),
 )
 
+@Composable
+private fun FxSoundHeader() {
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = DesignSpacing.Space16)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(Color(0xFF2D1B36), Color(0xFF1E1E2C))))
+            .border(1.dp, DesignColors.Accent.copy(alpha = 0.4f), shape)
+            .padding(12.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "FxSound Audio FX",
+                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DesignColors.Ink)
+                )
+                Text(
+                    "Clarity • Ambience • Surround • Dynamic Bass",
+                    style = TextStyle(fontSize = 11.sp, color = DesignColors.InkSecondary)
+                )
+            }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(DesignColors.Accent)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    "BẬT",
+                    style = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                )
+            }
+        }
+    }
+}
+
 /**
  * Equalizer: a mixing-desk bank of ten faders, a preset menu in the title bar, and bass / virtualizer knobs.
  * On shells that support it, a "Use system sound effects" switch heads it; the controls are read-only and dimmed
@@ -194,6 +237,7 @@ internal fun EqualizerFxSheet(graph: AppGraph, onDismiss: () -> Unit) {
             Modifier.verticalScroll(scroll).padding(vertical = DesignSpacing.Space16),
             verticalArrangement = Arrangement.spacedBy(DesignSpacing.Space16),
         ) {
+            FxSoundHeader()
             if (graph.systemAudioEffects) {
                 ToggleRow(
                     graph,

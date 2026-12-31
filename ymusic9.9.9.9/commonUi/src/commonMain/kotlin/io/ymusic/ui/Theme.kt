@@ -70,7 +70,7 @@ data class DesignPalette(
 }
 
 /** The accent when the user has not picked one. */
-val DefaultAccent = Color(0xFFE8732A)
+val DefaultAccent = Color(0xFFFF0033)
 
 val LightDesignColors = DesignPalette(
     isDark = false,
@@ -146,11 +146,7 @@ val AmoledDesignColors = DarkDesignColors.copy(
 )
 
 /** [AppSettings.theme] value → whether the UI is dark; "" follows the system. */
-fun isDarkTheme(theme: String, systemDark: Boolean): Boolean = when (theme) {
-    "light" -> false
-    "dark", "amoled" -> true
-    else -> systemDark
-}
+fun isDarkTheme(theme: String, systemDark: Boolean): Boolean = false
 
 /** [AppSettings.themeAccent] value (`RRGGBB`) → its color; blank or malformed is [DefaultAccent]. */
 fun accentColorOf(hex: String): Color {

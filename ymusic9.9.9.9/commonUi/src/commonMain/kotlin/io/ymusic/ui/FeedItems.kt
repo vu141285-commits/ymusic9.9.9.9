@@ -313,64 +313,98 @@ fun FeedGridCard(
         ChannelGridCard(item, actions, onClick, modifier, inset)
         return
     }
-    // clip → clickable → padding: the hover/ripple gets rounded corners and a breathing inset
-    // around the content (grid callers shave the inset off their gaps to keep the visual metrics).
+    val sub = listOfNotNull(item.subtitleLine1, item.subtitleLine2).joinToString(" · ")
+    val badgeChar = item.subtitleLine1?.trim()?.firstOrNull()?.uppercase() ?: "♪"
     Column(
         modifier
-            .clip(RoundedCornerShape(12.dp))
+            .fillMaxWidth()
+            .background(DesignColors.Surface)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .a11yRowLabel(feedItemLabel(item))
             .padding(inset),
     ) {
-        // Content is inset on all four sides (top==bottom, left==right). The
-        // playlist stack tab draws OVERLAPPING into the top inset (the mockup's `top:-5px` overlay)
-        // — no reserved strip, so every card's thumb sits at the same offset.
-        Box(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
-            if (item.kind == YtFeedItem.KIND_PLAYLIST) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 6.dp)
-                        .offset(y = (-4).dp)
-                        .height(4.dp)
-                        .background(DesignColors.StackTab, RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp)),
-                )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f),
+            contentAlignment = Alignment.Center,
+        ) {
+            ThumbImage(item.thumbs, RoundedCornerShape(0.dp)) {
+                ThumbPlaceholder(Icons.Outlined.Image, 24.dp)
             }
+            Badges(
+                item,
+                Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                textSize = 11,
+                iconSize = 12.dp,
+            )
+            if (isAvailableOffline(item)) {
+                AvailableOfflineMark(Modifier.align(Alignment.TopStart).padding(8.dp))
+            }
+            WatchedBar(item, Modifier.align(Alignment.BottomCenter))
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             Box(
                 Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .clip(RoundedCornerShape(5.dp)),
+                    .padding(top = 2.dp, end = 12.dp)
+                    .size(36.dp)
+                    .background(Color(0xFFFCE8EC), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                ThumbImage(item.thumbs, RoundedCornerShape(5.dp)) {
-                    ThumbPlaceholder(Icons.Outlined.Image, 22.dp)
-                }
-                WatchedBar(item, Modifier.align(Alignment.BottomCenter))
-                Badges(item, Modifier.align(Alignment.BottomEnd).padding(4.dp), textSize = 11, iconSize = 14.dp)
-                if (isAvailableOffline(item)) AvailableOfflineMark(Modifier.align(Alignment.TopStart))
+                Text(
+                    badgeChar,
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFC00028),
+                    ),
+                    maxLines = 1,
+                )
             }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f).clearAndSetSemantics {}) {
-                Text(item.title, style = GridTitleStyle, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val sub = listOfNotNull(item.subtitleLine1, item.subtitleLine2).joinToString(" · ")
-                if (sub.isNotEmpty()) {
-                    Text(sub, style = GridSubStyle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    item.title,
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 20.sp,
+                        color = DesignColors.Ink,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+                if (sub.isNotBlank()) {
+                    Text(
+                        sub,
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = DesignColors.InkMuted,
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .padding(top = 3.dp)
+                            .clearAndSetSemantics {},
+                    )
                 }
             }
             if (actions.entries.isNotEmpty()) {
                 MoreMenu(
                     actions,
-                    Modifier.overhangEnd(inset).padding(top = 5.dp),
                     inFocusableItem = onClick != null,
-                    hitSize = GRID_MENU_HIT,
+                    hitSize = 36.dp,
                 )
             }
         }
     }
 }
-
 /** Lays the element out [overhang] narrower than it measures, its end spilling past its slot. */
 private fun Modifier.overhangEnd(overhang: Dp): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minWidth = 0))

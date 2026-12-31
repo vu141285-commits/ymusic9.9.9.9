@@ -160,7 +160,7 @@ internal fun InAppBrowserScreen(
     fun submit(raw: String, targetEngine: OmniboxEngine = engine) {
         val url = resolveBrowserInput(raw, targetEngine)
         addressText = url
-        state.navigate(url)
+        state.navigate?.invoke(url)
     }
 
     Column(Modifier.fillMaxSize().background(DesignColors.Surface)) {
@@ -196,7 +196,7 @@ internal fun InAppBrowserScreen(
                 )
             }
             IconButton(
-                onClick = { state.refresh() },
+                onClick = { state.refresh?.invoke() },
                 modifier = Modifier.size(34.dp),
             ) {
                 Icon(
@@ -272,7 +272,7 @@ internal fun InAppBrowserScreen(
         ) {
             if (state.canGoForward) {
                 IconButton(
-                    onClick = { state.forward() },
+                    onClick = { state.forward?.invoke() },
                     modifier = Modifier.size(28.dp),
                 ) {
                     Icon(

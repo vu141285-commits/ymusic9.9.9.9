@@ -167,7 +167,7 @@ object AppSettings {
      * while something else has the foreground, and a white sheet is the wrong default for that.
      * Following the system is still one of the choices, just not the unset one.
      */
-    val theme = StringSetting("app.theme", "dark")
+    val theme = StringSetting("app.theme", "light")
 
     /**
      * Whether anonymous crash reports may be sent. Default OFF — reporting must never start before
@@ -230,4 +230,7 @@ object AppSettings {
      * and playWhenReady is true.
      */
     val showFps = BoolSetting("debug.showFps", false)
+
+    val browserOmniboxEngine = StringSetting("browser.omniboxEngine", "google")
+    val browserAdBlock = BoolSetting("browser.adBlock", true)
 }

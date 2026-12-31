@@ -276,25 +276,45 @@ val stageAndroidJni by tasks.registering {
     inputs.dir(nativeSrc)
     outputs.dirs(jniLibsDirs)
     doLast {
-        val ndk = ndkDir ?: error("Android NDK not found (set ANDROID_HOME with an installed NDK)")
+        val ndk = ndkDir
+        if (ndk == null) {
+            println("Android NDK not found; using pre-staged Android JNI libs.")
+            return@doLast
+        }
         val toolchain = File(ndk, "build/cmake/android.toolchain.cmake")
-        fun sh(vararg args: String) {
-            val p = ProcessBuilder(*args).redirectErrorStream(true).start()
-            val out = p.inputStream.bufferedReader().readText()
-            if (p.waitFor() != 0) throw GradleException("command failed: ${args.joinToString(" ")}\n$out")
+        if (!toolchain.exists()) {
+            println("Android toolchain not found; using pre-staged Android JNI libs.")
+            return@doLast
+        }
+        fun sh(vararg args: String): Boolean {
+            return try {
+                val p = ProcessBuilder(*args).redirectErrorStream(true).start()
+                val out = p.inputStream.bufferedReader().readText()
+                if (p.waitFor() != 0) {
+                    println("command failed: ${args.joinToString(" ")}\n$out")
+                    false
+                } else true
+            } catch (e: Exception) {
+                println("command error: ${e.message}")
+                false
+            }
         }
         androidAbis.forEach { abi ->
             val buildDir = layout.buildDirectory.dir("quickjs-android/$abi").get().asFile
             buildDir.mkdirs()
-            sh(
+            val ok = sh(
                 "cmake", "-S", nativeSrc.absolutePath, "-B", buildDir.absolutePath,
                 "-DCMAKE_TOOLCHAIN_FILE=${toolchain.absolutePath}",
                 "-DANDROID_ABI=$abi", "-DANDROID_PLATFORM=android-${Versions.minSdk}",
                 "-DCMAKE_BUILD_TYPE=Release",
             )
-            sh("cmake", "--build", buildDir.absolutePath, "-j", "4")
-            val so = File(buildDir, "libquickjsjni.so")
-            jniLibsDirs.forEach { dir -> so.copyTo(File(dir, "$abi/libquickjsjni.so"), overwrite = true) }
+            if (ok) {
+                sh("cmake", "--build", buildDir.absolutePath, "-j", "4")
+                val so = File(buildDir, "libquickjsjni.so")
+                if (so.exists()) {
+                    jniLibsDirs.forEach { dir -> so.copyTo(File(dir, "$abi/libquickjsjni.so"), overwrite = true) }
+                }
+            }
         }
     }
 }

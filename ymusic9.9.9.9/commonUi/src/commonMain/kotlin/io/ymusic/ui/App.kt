@@ -1,5 +1,19 @@
 package io.ymusic.ui
 
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material3.Surface
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -1074,6 +1088,12 @@ private fun AppRoot(
                             LocalCaptchaResolver provides captchaResolver,
                             LocalSignInResolver provides signInResolver,
                         ) {
+                            var topCastOpen by remember { mutableStateOf(false) }
+                            if (topCastOpen) {
+                                TvCastSheet(videoId = 
+""
+, startSec = 0L, onDismiss = { topCastOpen = false })
+                            }
                             DefaultDownloadLocationPrompt(graph)
                             Scaffold(
                                 modifier = Modifier.nestedScroll(collapseConnection),
@@ -1106,6 +1126,10 @@ private fun AppRoot(
                                                     ),
                                                     onMenu = if (railWindow) null else { { scope.launch { drawer.open() } } },
                                                     onSearch = sectionSearch,
+                                                    youtubeStyle = section == AppSection.Discover,
+                                                    onCast = if (section == AppSection.Discover) { { topCastOpen = true } } else null,
+                                                    onNotifications = if (section == AppSection.Discover || section == AppSection.Library) { { openSection(AppSection.PlayAgain) } } else null,
+                                                    onSettings = if (section == AppSection.Library) { { openSection(AppSection.Settings) } } else null,
                                                     // Inline tabs sit right after the title, so the slot
                                                     // reserves the widest tab label — the tabs must not
                                                     // shift when switching tabs re-titles the bar.

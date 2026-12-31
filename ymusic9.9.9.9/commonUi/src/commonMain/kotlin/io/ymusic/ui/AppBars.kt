@@ -1,5 +1,12 @@
 package io.ymusic.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Settings
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -350,10 +357,16 @@ internal fun <T : Any> UnderlineTabRow(
 /** A text tab label for [UnderlineTabRow] — accent + semibold when active, faint otherwise. */
 @Composable
 internal fun TabLabel(text: String, active: Boolean) {
-    // Both weights are always laid out, one hidden, so selecting a tab never changes its width.
-    Box(Modifier.padding(horizontal = 8.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-        TabLabelText(text, FontWeight.Medium, DesignColors.InkFaint, shown = !active)
-        TabLabelText(text, FontWeight.SemiBold, DesignColors.Accent, shown = active)
+    val pillBg = if (active) Color(0xFFFCE8EC) else Color.Transparent
+    Box(
+        Modifier
+            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .background(pillBg, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        TabLabelText(text, FontWeight.Medium, DesignColors.Ink, shown = !active)
+        TabLabelText(text, FontWeight.SemiBold, DesignColors.Ink, shown = active)
     }
 }
 
@@ -414,21 +427,88 @@ internal fun DesignAppBar(
     onSearch: (() -> Unit)?,
     titleReserveWidthOf: List<String> = emptyList(),
     inlineContent: (@Composable () -> Unit)? = null,
+    youtubeStyle: Boolean = false,
+    onCast: (() -> Unit)? = null,
+    onNotifications: (() -> Unit)? = null,
+    onSettings: (() -> Unit)? = null,
 ) {
     AppBarRow {
-        if (onMenu != null) {
-            ActionIcon(Icons.Default.Menu, stringResource(Res.string.cd_menu), onClick = onMenu)
+        if (youtubeStyle) {
+            Row(
+                Modifier.padding(start = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Box(
+                    Modifier
+                        .width(28.dp)
+                        .height(20.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFFFF0033)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+                Text(
+                    "YouTube",
+                    style = TextStyle(
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F0F0F),
+                        letterSpacing = (-0.6).sp,
+                    ),
+                    maxLines = 1,
+                )
+            }
         } else {
-            Spacer(Modifier.width(DesignSpacing.Space8))
+            if (onMenu != null) {
+                ActionIcon(Icons.Default.Menu, stringResource(Res.string.cd_menu), onClick = onMenu)
+            } else {
+                Spacer(Modifier.width(DesignSpacing.Space8))
+            }
+            AppBarTitle(title, fill = false, reserveWidthOf = titleReserveWidthOf)
         }
-        AppBarTitle(title, fill = false, reserveWidthOf = titleReserveWidthOf)
         if (inlineContent != null) {
             Box(Modifier.weight(1f).padding(start = 16.dp)) { inlineContent() }
         } else {
             Box(Modifier.weight(1f))
         }
+        if (onCast != null) {
+            ActionIcon(Icons.Default.Cast, "Cast len TV", onClick = onCast)
+        }
+        if (onNotifications != null) {
+            Box(contentAlignment = Alignment.Center) {
+                ActionIcon(Icons.Outlined.Notifications, "Thong bao", onClick = onNotifications)
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 5.dp, end = 2.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFFFF0033))
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                ) {
+                    Text(
+                        "9+",
+                        style = TextStyle(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            lineHeight = 9.sp,
+                        ),
+                    )
+                }
+            }
+        }
         if (onSearch != null) {
             ActionIcon(Icons.Default.Search, stringResource(Res.string.cd_search), onClick = onSearch)
+        }
+        if (onSettings != null) {
+            ActionIcon(Icons.Outlined.Settings, "Cai dat", onClick = onSettings)
         }
     }
 }

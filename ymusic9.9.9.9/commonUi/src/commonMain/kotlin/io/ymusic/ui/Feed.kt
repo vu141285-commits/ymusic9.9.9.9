@@ -729,7 +729,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.feedSection(
     val ladder = section.collapsedRows.ifEmpty { COLLAPSED_ROWS_BY_COLUMNS }
     val collapsedCount = columns * ladder[(columns - 1).coerceAtMost(ladder.lastIndex)].coerceAtLeast(1)
     val shown = if (expanded) section.items else section.items.take(collapsedCount)
-    if (columns == 1) {
+    if (false) {
         items(shown.size) { i ->
             val item = shown[i]
             FeedListItem(
@@ -752,11 +752,11 @@ private fun androidx.compose.foundation.lazy.LazyListScope.feedSection(
                 Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = metrics.margin - metrics.inset,
-                        end = metrics.margin - metrics.inset,
-                        bottom = (DesignSpacing.GridRowGap - metrics.inset * 2).coerceAtLeast(0.dp),
+                        start = if (columns == 1) 0.dp else metrics.margin - metrics.inset,
+                        end = if (columns == 1) 0.dp else metrics.margin - metrics.inset,
+                        bottom = if (columns == 1) 8.dp else (DesignSpacing.GridRowGap - metrics.inset * 2).coerceAtLeast(0.dp),
                     ),
-                horizontalArrangement = Arrangement.spacedBy(metrics.gutter - metrics.inset * 2),
+                horizontalArrangement = Arrangement.spacedBy(if (columns == 1) 0.dp else metrics.gutter - metrics.inset * 2),
             ) {
                 rows[r].forEachIndexed { column, item ->
                     val position = r * columns + column
@@ -765,7 +765,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.feedSection(
                         actions = itemActions(item, coordinator),
                         onClick = itemClick(item, section, coordinator, onOpen, onPlayItem),
                         modifier = Modifier.weight(1f).then(moreFocus.item(firstIndex + position)).then(sectionFocus.item(position)),
-                        inset = metrics.inset,
+                        inset = if (columns == 1) 0.dp else metrics.inset,
                     )
                 }
                 repeat(columns - rows[r].size) { Spacer(Modifier.weight(1f)) }

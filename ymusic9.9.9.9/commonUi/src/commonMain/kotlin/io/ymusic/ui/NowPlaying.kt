@@ -1,4 +1,21 @@
 package io.ymusic.ui
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.OpenInFull
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.foundation.Canvas
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.outlined.ThumbDown
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material.icons.filled.ThumbUp
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.foundation.layout.statusBars
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -666,40 +683,40 @@ private fun PortraitNowPlaying(
     val status by player.status.collectAsStateWithLifecycle()
     val progress by player.progress.collectAsStateWithLifecycle()
     val queue by player.queue.collectAsStateWithLifecycle()
-    val sleepMs by player.sleepTimerMs.collectAsStateWithLifecycle()
     val current = queue.currentItem
+    val currentVideoId = (current as? PlayableItem.YtMedia)?.videoId
+    var showDetails by remember { mutableStateOf(false) }
+    var liked by remember(currentVideoId) { mutableStateOf(false) }
+    var disliked by remember(currentVideoId) { mutableStateOf(false) }
+    var subscribed by remember(current?.displaySubtitle) { mutableStateOf(false) }
 
-    // Everything under the video scrolls as one list; once the meta/seek/transport block (item 0)
-    // scrolls away, those controls re-appear overlaid on the video and the queue header pins.
     val listState = rememberLazyListState()
+    val mixScope = rememberCoroutineScope()
     val controlsOnVideo by remember {
         derivedStateOf { inlineControlsOffscreen(listState) }
     }
-    // Do not onDispose armed=false here: Compose disposes Portrait after Landscape
-    // has set armed=true, which left clicks ignored (poke requires armed).
+    LaunchedEffect(Unit) {
+        VideoOverlayNative.armed = true
+        VideoOverlayNative.show()
+    }
     LaunchedEffect(listState) {
         snapshotFlow { inlineControlsOffscreen(listState) || inlineControlsClipped(listState) }.collect { off ->
-            val becameArmed = off && !VideoOverlayNative.armed
-            VideoOverlayNative.armed = off
-            // Only when item 0 first leaves the viewport — not on later queue scrolls.
-            if (becameArmed) VideoOverlayNative.show()
+            VideoOverlayNative.armed = true
+            if (off) VideoOverlayNative.show()
         }
     }
-    // Queue rows sit after the controls item and the sticky header in this list.
     val dragState = rememberReorderDragState(listState, indexOffset = 2) { from, to -> player.move(from, to) }
     val locateCurrent = rememberLocateCurrent(listState, queue.currentIndex, indexOffset = 2)
-    // Opens on item 0 (video, title, seek bar, transport): the queue shares this list, so jumping to the
-    // playing row would scroll the controls away.
 
+    Box(Modifier.fillMaxSize()) { /* MIX_FAB_ADDED */
     Column(
         Modifier.fillMaxSize()
+            .background(Color.White)
+            .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
             .then(if (desktopLayoutHole) Modifier.background(Color.Transparent) else Modifier),
     ) {
-        PlayerTopBar(coordinator, sleepMs, onClose)
-
-        // Video surface — the shell's shared container; each engine shows/hides its own picture.
-        // Black: HW overlay letterbox is transparent, so this fill is the bars.
+        // Video 16:9 tran vien tren + nut thu gon o goc trai
         Box(
             Modifier.fillMaxWidth()
                 .then(if (videoHeight != null) Modifier.height(videoHeight) else Modifier.aspectRatio(16f / 9f))
@@ -713,8 +730,6 @@ private fun PortraitNowPlaying(
                 settings = graph.settings,
             )
             VideoOverlayHost(Modifier.fillMaxSize()) {
-                // Stay composed: remounting after scroll-up missed the next scroll-down
-                // (chrome window kept a stale content lambda).
                 BufferingIndicator(status)
                 AutoHidingOverlay {
                     VideoOverlayControls(
@@ -725,6 +740,22 @@ private fun PortraitNowPlaying(
                 status.error?.let { PlaybackErrorText(graph, it, VideoOverlayNative.showing) }
                 val overlayOn = VideoOverlayNative.showing
                 PlayerCaptionOverlay(graph, player, overlayVisible = overlayOn)
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 6.dp, top = 6.dp)
+                        .clip(CircleShape)
+                        .background(if (overlayOn) Color.Transparent else Color(0x66000000)),
+                ) {
+                    ActionIcon(
+                        Icons.Default.KeyboardArrowDown,
+                        "Thu gọn",
+                        iconSize = 26.dp,
+                        hitSize = 36.dp,
+                        tint = Color.White,
+                        onClick = onClose,
+                    )
+                }
                 if (!overlayOn) {
                     Row(
                         Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 4.dp),
@@ -732,7 +763,7 @@ private fun PortraitNowPlaying(
                     ) {
                         CaptionToggle(player, graph.settings, offTint = Color(0xFFDCDCDC))
                         ActionIcon(
-                            Icons.Default.Fullscreen,
+                            Icons.Default.OpenInFull,
                             stringResource(Res.string.cd_fullscreen),
                             tint = Color(0xFFDCDCDC),
                             onClick = onFullscreen,
@@ -742,45 +773,219 @@ private fun PortraitNowPlaying(
             }
         }
 
+        // Thanh tua do YouTube (#FF0033) sat day video 16:9 (an khi overlay hien de khong trung 2 thanh)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(18.dp)
+                .background(Color.White),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!VideoOverlayNative.showing) {
+                SeekSlider(
+                    player,
+                    progress,
+                    trackColor = Color(0x28000000),
+                    bufferedColor = Color(0x55FF0033),
+                    onScrubMs = {},
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
         val queueMoreFocus = remember { LoadMoreFocus() }
         QueueMoreSettle(queueMoreFocus, queue)
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).background(DesignColors.Surface).itemList(),
+            modifier = Modifier.weight(1f).background(Color.White).itemList(),
             overscrollEffect = null,
         ) {
             item {
-                Column(Modifier.fillMaxWidth()) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .padding(bottom = 8.dp),
+                ) {
+                    // Tieu de dam canh trai + dong thong tin + nut "them"
                     Column(
-                        Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 6.dp),
+                        horizontalAlignment = Alignment.Start,
                     ) {
                         Text(
                             current?.displayTitle.orEmpty(),
-                            style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = DesignColors.InkStrong),
-                            maxLines = 1,
+                            style = TextStyle(
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                lineHeight = 23.sp,
+                                color = Color(0xFF0F0F0F),
+                            ),
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
+                            textAlign = TextAlign.Start,
                         )
-                        ArtistLine(
-                            current,
-                            status,
-                            TextStyle(fontSize = 13.sp, color = DesignColors.InkSecondary),
-                            Modifier.padding(top = 5.dp),
-                        )
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ArtistLine(
+                                current,
+                                status,
+                                TextStyle(fontSize = 12.5.sp, color = Color(0xFF606060)),
+                                Modifier.weight(1f, fill = false),
+                            )
+                            if (currentVideoId != null) {
+                                Text(
+                                    "  thêm",
+                                    style = TextStyle(
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF0F0F0F),
+                                    ),
+                                    modifier = Modifier.clickable { showDetails = true },
+                                )
+                            }
+                        }
                     }
-                    SeekBar(player, progress)
-                    TransportRow(coordinator, status.showsPause())
+
+                    // Hang Kenh + Nut chuong/Dang ky (trai) va Like, Dislike, Share, EQ, More (phai)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFFF2F2F2)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ArtImage(current?.displayThumbnailUrl, CircleShape) {
+                                ThumbPlaceholder(Icons.Outlined.Image, 16.dp)
+                            }
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(if (subscribed) Color(0xFF0F0F0F) else Color(0xFFF2F2F2))
+                                .clickable { subscribed = !subscribed }
+                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Icon(
+                                if (subscribed) Icons.Default.NotificationsActive else Icons.Outlined.NotificationsNone,
+                                contentDescription = "Đăng ký",
+                                tint = if (subscribed) Color.White else Color(0xFF0F0F0F),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Icon(
+                                Icons.Default.KeyboardArrowDown,
+                                contentDescription = null,
+                                tint = if (subscribed) Color.White else Color(0xFF0F0F0F),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        ActionIcon(
+                            if (liked) Icons.Default.ThumbUp else Icons.Outlined.ThumbUp,
+                            "Thích",
+                            iconSize = 20.dp,
+                            hitSize = 36.dp,
+                            tint = if (liked) Color(0xFFFF0033) else Color(0xFF0F0F0F),
+                            onClick = {
+                                liked = !liked
+                                if (liked) disliked = false
+                            },
+                        )
+                        ActionIcon(
+                            if (disliked) Icons.Default.ThumbDown else Icons.Outlined.ThumbDown,
+                            "Không thích",
+                            iconSize = 20.dp,
+                            hitSize = 36.dp,
+                            tint = Color(0xFF0F0F0F),
+                            onClick = {
+                                disliked = !disliked
+                                if (disliked) liked = false
+                            },
+                        )
+                        ShareAction(current, Color(0xFF0F0F0F), 20.dp, 36.dp)
+                        EqualizerAction(coordinator, Color(0xFF0F0F0F), 20.dp, 36.dp)
+                        PlayerMoreMenu(coordinator)
+                    }
+
+                    // The Binh luan bo goc #F2F2F2 kieu YouTube mobile (mo VideoDetails that)
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFF2F2F2))
+                            .clickable(enabled = currentVideoId != null) { showDetails = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Bình luận",
+                                style = TextStyle(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0F0F0F),
+                                ),
+                            )
+                            Text(
+                                "  Xem tất cả",
+                                style = TextStyle(fontSize = 12.sp, color = Color(0xFF606060)),
+                            )
+                        }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFFE0E0E0)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.ChatBubbleOutline,
+                                    contentDescription = null,
+                                    tint = Color(0xFF606060),
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(50))
+                                    .background(Color.White)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    "Chạm để xem bình luận & mô tả...",
+                                    style = TextStyle(fontSize = 12.sp, color = Color(0xFF606060)),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             stickyHeader {
-                // Pinned (= item 0 scrolled away, the same condition that overlays the controls):
-                // the header lifts off the scrolling queue with a shadow and an elevated fill.
                 val pinned = controlsOnVideo
                 val headerShadow by animateDpAsState(if (pinned) 4.dp else 0.dp)
-                val headerColor by animateColorAsState(
-                    if (pinned) DesignColors.SurfaceElevated else DesignColors.Surface,
-                )
+                val headerColor by animateColorAsState(Color.White)
                 Column(
                     Modifier.fillMaxWidth().then(
                         if (pinned) Modifier.shadow(headerShadow).background(headerColor)
@@ -788,16 +993,36 @@ private fun PortraitNowPlaying(
                     ),
                 ) {
                     QueueHeader(coordinator, queue.currentIndex, queue.displayTotal, queue.shuffle, queue.loopMode, locateCurrent)
-                    HorizontalDivider(color = DesignColors.Divider)
+                    HorizontalDivider(color = Color(0xFFE5E5E5))
                 }
             }
             itemsIndexed(queue.items) { index, item ->
-                val current = index == queue.currentIndex
-                QueueRow(coordinator, index, item, current = current, dragState, modifier = queueMoreFocus.item(index))
+                val isCurrent = index == queue.currentIndex
+                QueueRow(coordinator, index, item, current = isCurrent, dragState, modifier = queueMoreFocus.item(index))
             }
             queue.more?.let { more -> item { QueueMoreRow(player, more, queue.items.size, queueMoreFocus) } }
         }
     }
+
+    Box(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(end = 16.dp, bottom = 16.dp)
+            .size(48.dp)
+            .shadow(6.dp, CircleShape)
+            .clip(CircleShape)
+            .background(Color(0xFFF5F5F5))
+            .clickable { mixScope.launch { listState.animateScrollToItem(1) } },
+        contentAlignment = Alignment.Center,
+    ) {
+        RadioMixBadgeIcon(Modifier.size(26.dp), color = Color(0xFF0F0F0F))
+    }
+    }
+
+    if (showDetails && currentVideoId != null) {
+        VideoDetails(coordinator, currentVideoId, onDismiss = { showDetails = false })
+    }
 }
 
 /** Landscape split (mockup `.ls`): video left with overlaid controls; the queue pane on the right,
@@ -1017,13 +1242,75 @@ private fun BoxScope.VideoOverlayControls(
 ) {
     val player = coordinator.player
     val scale = LocalVideoOverlayScale.current
-    val iconSize = 24.dp * scale
-    val hitSize = 40.dp * scale
+    val iconSize = 22.dp * scale
+    val hitSize = 36.dp * scale
+    val shareYoutube = LocalShareYoutube.current
+    val videoId = current?.videoId
+    var eqOpen by remember { mutableStateOf(false) }
+    var castOpen by remember { mutableStateOf(false) }
+    HoldVideoOverlay(eqOpen || castOpen)
+
+    // Dai mo gradient tren & duoi giup icon trang sac net tren video karaoke sang
+    Box(
+        Modifier
+            .align(Alignment.TopCenter)
+            .fillMaxWidth()
+            .height(64.dp * scale)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0x99000000), Color.Transparent),
+                ),
+            ),
+    )
+    Box(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .height(72.dp * scale)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Transparent, Color(0xAA000000)),
+                ),
+            ),
+    )
+
     VideoOverlayChrome(coordinator, status, current, isFullscreen = false)
+
+    // Goc tren phai: Cast (chia se/phat), CC, Cai dat banh rang (mo EqualizerFxSheet)
+    Row(
+        Modifier
+            .align(Alignment.TopEnd)
+            .padding(top = 6.dp * scale, end = 6.dp * scale),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (shareYoutube != null && videoId != null) {
+            ActionIcon(
+                Icons.Default.Cast,
+                stringResource(Res.string.cd_share),
+                iconSize = iconSize,
+                hitSize = hitSize,
+                tint = OverlayInk,
+                onClick = { castOpen = true },
+            )
+        }
+        CaptionToggle(player, coordinator.graph.settings, offTint = OverlayInk, iconSize = iconSize, hitSize = hitSize)
+        ActionIcon(
+            Icons.Default.Settings,
+            stringResource(Res.string.sound_eq),
+            iconSize = iconSize,
+            hitSize = hitSize,
+            tint = OverlayInk,
+            onClick = { eqOpen = true },
+        )
+    }
 
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     Column(
-        Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(start = 11.dp * scale, end = 11.dp * scale, bottom = 8.dp * scale),
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .padding(start = 11.dp * scale, end = 11.dp * scale, bottom = 4.dp * scale),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -1032,17 +1319,25 @@ private fun BoxScope.VideoOverlayControls(
         ) {
             OverlayTimeLabel(player, progress, scrubMs)
             Box(Modifier.weight(1f))
-            CaptionToggle(player, coordinator.graph.settings, offTint = OverlayInk, iconSize = iconSize, hitSize = hitSize)
             ActionIcon(
-                Icons.Default.Fullscreen,
+                Icons.Default.OpenInFull,
                 stringResource(Res.string.cd_fullscreen),
-                iconSize = iconSize,
-                hitSize = hitSize,
+                iconSize = 22.dp * scale,
+                hitSize = 40.dp * scale,
                 tint = OverlayInk,
                 onClick = onToggleFullscreen,
             )
         }
         OverlaySeekSlider(player, progress, onScrubMs = { scrubMs = it })
+    }
+
+    if (eqOpen) EqualizerFxSheet(coordinator.graph, onDismiss = { eqOpen = false })
+    if (castOpen && videoId != null) {
+        TvCastSheet(
+            videoId = videoId,
+            startSec = (progress.positionMs / 1000L).coerceAtLeast(0L),
+            onDismiss = { castOpen = false },
+        )
     }
 }
 
@@ -1145,37 +1440,85 @@ private fun BoxScope.VideoOverlayChrome(
     isFullscreen: Boolean,
 ) {
     val scale = LocalVideoOverlayScale.current
-    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.24f)))
+    Box(
+        Modifier
+            .matchParentSize()
+            .background(Color.Black.copy(alpha = 0.22f)),
+    )
 
-    Column(
-        Modifier.align(Alignment.TopStart)
-            .then(if (isFullscreen) Modifier.keepBelowStatusBar() else Modifier)
-            .padding(start = 16.dp * scale, end = 16.dp * scale, top = 11.dp * scale),
-    ) {
-        Text(
-            current?.displayTitle.orEmpty(),
-            style = TextStyle(fontSize = 13.5.sp * scale, fontWeight = FontWeight.Bold, color = Color.White),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        ArtistLine(
-            current,
-            status,
-            TextStyle(fontSize = 11.sp * scale, color = Color(0xFFDADADA)),
-            Modifier.padding(top = 3.dp * scale),
-        )
+    // Chi hien tieu de tren video khi xoay ngang toan man hinh de khong cham nut thu gon v o che do doc
+    if (isFullscreen) {
+        Column(
+            Modifier.align(Alignment.TopStart)
+                .keepBelowStatusBar()
+                .padding(start = 16.dp * scale, end = 16.dp * scale, top = 11.dp * scale),
+        ) {
+            Text(
+                current?.displayTitle.orEmpty(),
+                style = TextStyle(fontSize = 13.5.sp * scale, fontWeight = FontWeight.Bold, color = Color.White),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            ArtistLine(
+                current,
+                status,
+                TextStyle(fontSize = 11.sp * scale, color = Color(0xFFDADADA)),
+                Modifier.padding(top = 3.dp * scale),
+            )
+        }
     }
 
-    Box(Modifier.align(Alignment.Center)) {
-        TransportRow(
-            coordinator,
-            status.showsPause(),
-            iconTint = Color.White,
-            playBackground = Color.Black.copy(alpha = 0.42f),
-            playForeground = Color.White,
-            playSize = 58.dp * scale,
-            scale = scale,
-        )
+    // Cum 3 nut tron mo chuan YouTube mobile: ⏮ · ▶/⏸ · ⏭
+    Row(
+        Modifier.align(Alignment.Center),
+        horizontalArrangement = Arrangement.spacedBy(28.dp * scale),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(42.dp * scale)
+                .clip(CircleShape)
+                .background(Color(0x66000000))
+                .clickable { coordinator.player.skipPrev() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.SkipPrevious,
+                contentDescription = "Bài trước",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp * scale),
+            )
+        }
+        Box(
+            Modifier
+                .size(58.dp * scale)
+                .clip(CircleShape)
+                .background(Color(0x73000000))
+                .clickable { coordinator.player.togglePlay() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                if (status.showsPause()) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = if (status.showsPause()) "Tạm dừng" else "Phát",
+                tint = Color.White,
+                modifier = Modifier.size(34.dp * scale),
+            )
+        }
+        Box(
+            Modifier
+                .size(42.dp * scale)
+                .clip(CircleShape)
+                .background(Color(0x66000000))
+                .clickable { coordinator.player.skipNext() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Default.SkipNext,
+                contentDescription = "Bài tiếp theo",
+                tint = Color.White,
+                modifier = Modifier.size(26.dp * scale),
+            )
+        }
     }
 }
 
@@ -1800,7 +2143,8 @@ private fun SpeedAction(player: io.ymusic.player.Player, tint: Color, iconSize: 
 @Composable
 private fun EqualizerAction(coordinator: PlaybackCoordinator, tint: Color, iconSize: Dp, hitSize: Dp) {
     var eqOpen by remember { mutableStateOf(false) }
-    HoldVideoOverlay(eqOpen)
+    var castOpen by remember { mutableStateOf(false) }
+    HoldVideoOverlay(eqOpen || castOpen)
     val config by coordinator.player.config.collectAsStateWithLifecycle()
     val preset = if (config.inAppAudioFx) stringResource(eqPresetLabel(config.eqBands)) else null
     ActionIcon(
@@ -2292,18 +2636,19 @@ private fun QueueHeader(
 ) {
     val player = coordinator.player
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        RadioMixBadgeIcon(Modifier.size(20.dp), color = DesignColors.Ink)
         Text(
-            stringResource(Res.string.up_next),
+            "Danh sách kết hợp",
             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DesignColors.Ink),
             modifier = Modifier.semantics { heading() },
         )
         Text(
             "${currentIndex + 1} / $total",
-            style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = DesignColors.InkFaint),
+            style = TextStyle(fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = DesignColors.InkFaint),
             modifier = Modifier.spokenAs(stringResource(Res.string.play_again_track_of, currentIndex + 1, total)),
         )
         if (onLocateCurrent != null) {
@@ -2401,7 +2746,8 @@ private fun QueueRowContent(
     focusRequester: FocusRequester? = null,
     modifier: Modifier = Modifier,
 ) {
-    val sub = listOfNotNull(item.displayDuration, item.displaySubtitle).joinToString(" · ")
+    val sub = listOfNotNull(item.displaySubtitle, item.displayDuration).joinToString(" · ")
+    val badgeChar = (item.displaySubtitle ?: item.displayTitle).trim().firstOrNull()?.uppercase() ?: "♪"
     val playLabel = stringResource(Res.string.cd_play)
     val videoId = (item as? PlayableItem.YtMedia)?.videoId
     val offline = videoId != null && videoId in LocalAvailableOffline.current
@@ -2412,74 +2758,125 @@ private fun QueueRowContent(
         item.displaySubtitle,
         if (offline) stringResource(Res.string.a11y_downloaded) else null,
     ).joinToString(", ")
-    Row(
+
+    Column(
         Modifier
             .fillMaxWidth()
             .then(
                 when {
-                    dragging -> Modifier.shadow(4.dp).background(DesignColors.SurfaceElevated)
-                    swiping -> Modifier.background(DesignColors.Surface)
-                    else -> Modifier
+                    dragging -> Modifier.shadow(4.dp).background(Color(0xFFF7F7F7))
+                    swiping -> Modifier.background(Color.White)
+                    current -> Modifier.background(Color(0x0DFF0033))
+                    else -> Modifier.background(Color.White)
                 },
             )
-            .then(if (current) Modifier.background(DesignColors.Accent.copy(alpha = 0.1f)) else Modifier)
             .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
             .then(modifier)
             .clickable(role = Role.Button, onClickLabel = playLabel) { coordinator.player.playAt(index) }
-            .a11yRowLabel(label)
-            .padding(horizontal = 16.dp, vertical = if (large) 10.dp else 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (large) 12.dp else 8.dp),
-        verticalAlignment = Alignment.Top,
+            .a11yRowLabel(label),
     ) {
-        Icon(
-            Icons.Default.DragHandle,
-            null,
-            Modifier
-                .align(Alignment.CenterVertically)
-                .size(18.dp)
-                .pointerInput(dragState, index) {
-                    detectDragGestures(
-                        onDragStart = { dragState.start(index) },
-                        onDragEnd = dragState::end,
-                        onDragCancel = dragState::end,
-                    ) { change, amount ->
-                        change.consume()
-                        dragState.drag(amount.y)
-                    }
-                },
-            tint = if (current) DesignColors.Accent else DesignColors.Outline,
-        )
         Box(
-            Modifier.size(if (large) 60.dp else 48.dp).clip(RoundedCornerShape(6.dp)).a11ySilent(),
+            Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(Color(0xFF111111))
+                .a11ySilent(),
             contentAlignment = Alignment.Center,
         ) {
-            ArtImage(item.displayThumbnailUrl, RoundedCornerShape(6.dp)) {
-                ThumbPlaceholder(Icons.Outlined.Image, 18.dp)
+            ArtImage(item.displayThumbnailUrl, RoundedCornerShape(0.dp)) {
+                ThumbPlaceholder(Icons.Outlined.Image, 28.dp)
             }
-            if (offline) AvailableOfflineMark(Modifier.align(Alignment.TopStart))
+            item.displayDuration?.takeIf { it.isNotBlank() }?.let { dur ->
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC000000))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text(
+                        dur,
+                        style = TextStyle(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+            }
+            if (offline) AvailableOfflineMark(Modifier.align(Alignment.TopStart).padding(8.dp))
         }
-        Column(Modifier.weight(1f).a11ySilent()) {
-            Text(
-                item.displayTitle,
-                style = TextStyle(
-                    fontSize = if (large) 14.sp else 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (current) DesignColors.Accent else DesignColors.Ink,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (sub.isNotEmpty()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 4.dp, top = 10.dp, bottom = 14.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Box(
+                Modifier
+                    .padding(top = 2.dp, end = 12.dp)
+                    .size(36.dp)
+                    .background(Color(0xFFFCE8EC), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
                 Text(
-                    sub,
-                    style = TextStyle(fontSize = if (large) 12.5.sp else 11.sp, color = DesignColors.InkSecondary),
+                    badgeChar,
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFC00028),
+                    ),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = if (large) 4.dp else 2.dp),
                 )
             }
+            Column(Modifier.weight(1f).a11ySilent()) {
+                Text(
+                    item.displayTitle,
+                    style = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 20.sp,
+                        color = if (current) Color(0xFFFF0033) else Color(0xFF0F0F0F),
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (sub.isNotEmpty()) {
+                    Text(
+                        sub,
+                        style = TextStyle(
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = Color(0xFF606060),
+                        ),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+            }
+            Icon(
+                Icons.Default.DragHandle,
+                null,
+                Modifier
+                    .padding(top = 8.dp)
+                    .size(20.dp)
+                    .pointerInput(dragState, index) {
+                        detectDragGestures(
+                            onDragStart = { dragState.start(index) },
+                            onDragEnd = dragState::end,
+                            onDragCancel = dragState::end,
+                        ) { change, amount ->
+                            change.consume()
+                            dragState.drag(amount.y)
+                        }
+                    },
+                tint = if (current) Color(0xFFFF0033) else Color(0xFFAAAAAA),
+            )
+            MoreMenu(queueItemActions(coordinator, index, item, current))
         }
-        MoreMenu(queueItemActions(coordinator, index, item, current))
     }
 }
 
@@ -2535,3 +2932,30 @@ private fun queueItemActions(coordinator: PlaybackCoordinator, index: Int, item:
 
 /** The play button shows Pause while playback is wanted, but not once the track has ended. */
 fun PlaybackStatus.showsPause(): Boolean = playWhenReady && !state.isEnded()
+
+@Composable
+private fun RadioMixBadgeIcon(
+    modifier: Modifier = Modifier,
+    color: Color = Color(0xFF0F0F0F),
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val stroke = Stroke(width = w * 0.085f, cap = StrokeCap.Round)
+        val r1 = w * 0.24f
+        drawArc(color, 140f, 80f, false, Offset(cx - r1, cy - r1), Size(r1 * 2f, r1 * 2f), style = stroke)
+        drawArc(color, -40f, 80f, false, Offset(cx - r1, cy - r1), Size(r1 * 2f, r1 * 2f), style = stroke)
+        val r2 = w * 0.39f
+        drawArc(color, 135f, 90f, false, Offset(cx - r2, cy - r2), Size(r2 * 2f, r2 * 2f), style = stroke)
+        drawArc(color, -45f, 90f, false, Offset(cx - r2, cy - r2), Size(r2 * 2f, r2 * 2f), style = stroke)
+        val tri = Path().apply {
+            moveTo(cx - w * 0.08f, cy - h * 0.14f)
+            lineTo(cx + w * 0.12f, cy)
+            lineTo(cx - w * 0.08f, cy + h * 0.14f)
+            close()
+        }
+        drawPath(tri, color = color)
+    }
+}

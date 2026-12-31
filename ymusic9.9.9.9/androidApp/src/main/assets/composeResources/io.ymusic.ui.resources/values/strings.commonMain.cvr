@@ -48,7 +48,7 @@ string|account_switch|U3dpdGNoIGFjY291bnQ=
 string|account_watch_history|V2F0Y2ggaGlzdG9yeQ==
 string|account_watch_later|V2F0Y2ggbGF0ZXI=
 string|add_to_playlist_new|TmV3IHBsYXlsaXN04oCm
-string|app_name|WU11c2lj
+string|app_name|eW91dHViZQ==
 string|arrange_songs|QXJyYW5nZSBzb25ncw==
 string|arrange_stacking|U3RhY2tpbmcgwrcgJTEkZA==
 string|audio_only|QXVkaW8tb25seQ==
@@ -636,6 +636,8 @@ string|sound_preset_treble|VHJlYmxl
 string|sound_preset_voice|Vm9pY2U=
 string|sound_reset|UmVzZXQ=
 string|sound_speed|U3BlZWQ=
+string|sound_swap_lr_active|U3dhcHBpbmcgTCDihpQgUg==
+string|sound_swap_lr|U3dhcCBMIOKGlCBS
 string|sound_title|U291bmQ=
 string|sound_virtualizer_title|VmlydHVhbGl6ZXI=
 string|sound_volume|Vm9sdW1lICUxJGQl

@@ -115,6 +115,13 @@ class LoginWebViewState {
      *  Snapshot state so the chrome shows the button once the shell wires it. */
     var openDevTools: (() -> Unit)? by mutableStateOf(null)
 
+    var adBlockEnabled: Boolean by mutableStateOf(false)
+    var navigate: ((String) -> Unit)? = null
+    var refresh: (() -> Unit)? = null
+    var canGoForward: Boolean by mutableStateOf(false)
+    var forward: (() -> Unit)? = null
+    var blockedCount: Int by mutableStateOf(0)
+
     fun goBack() {
         back?.invoke()
     }
